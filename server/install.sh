@@ -82,6 +82,9 @@ else
 fi
 sudo systemctl restart edit-mirror
 
+echo "== 3-3. 녹음 상태 파일 (ESP8266 LCD 모니터용, 1분마다)"
+bash "$HERE/install-rec-status.sh" "$( [ "$ROLE" = "backup" ] && echo FM || echo AM )"
+
 echo "== 4. 웹 서버 (nginx)"
 sudo mkdir -p /etc/nginx/edit-extra
 sed "s#/home/rec/Recordings/#$REC_DIR/#g" "$HERE/nginx-edit.conf" | sudo tee /etc/nginx/sites-available/edit >/dev/null

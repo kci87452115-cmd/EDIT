@@ -111,3 +111,14 @@ FM 녹음 PC를 **예비 웹서버**로: 운행표 · TV 편성표 · 관리자 
 - 1시간마다(또는 [지금 확인]) GitHub 릴리스를 확인해 **최신과 직전 2개**를 `~/edit-mirror/dist/launcher/` 에 둡니다 (웹 폴더 밖).
 - GitHub가 알려 주는 지문(sha256)이 맞을 때만 저장합니다. 빌드가 실패하면 릴리스가 생기지 않으므로 늘 '마지막 성공'만 남습니다.
 - 관리자 로그인해야 받을 수 있고, 받은 기록은 관리자 기록에 남습니다. 사내판이므로 외부에는 웹 '다운로드'의 배포판을 주세요.
+
+## 녹음 상태 LCD 모니터 (ESP8266 + 2.0" TFT)
+AM·FM 녹음 PC가 1분마다 `~/Recordings/rec_status.json` 을 씁니다 (10초 간격 갱신, `rec-status.timer`).
+LCD 모니터(`tools/esp8266-monitor/esp8266_tft_monitor.ino`)가 이 파일을 읽어 REC/WARN/STOP/OFF 로 보여 줍니다.
+```bash
+cd ~/edit && git pull
+bash server/install-rec-status.sh AM     # AM 녹음 PC (FM 녹음 PC에서는 FM)
+```
+- 주소: AM `http://녹음PC/rec/rec_status.json` · FM `http://FM PC/rec-fm/rec_status.json`
+- 내용: `age`(마지막 녹음 파일이 바뀐 뒤 초) · `size` · `rr`(rr_rec.py 실행) · `rtl`(rtl_fm 수신) · `disk`(%)
+- `install.sh` 를 다시 돌려도 같이 설치됩니다.
