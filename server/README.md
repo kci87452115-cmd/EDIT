@@ -121,4 +121,6 @@ bash server/install-rec-status.sh AM     # AM 녹음 PC (FM 녹음 PC에서는 F
 ```
 - 주소: AM `http://녹음PC/rec/rec_status.json` · FM `http://FM PC/rec-fm/rec_status.json`
 - 내용: `age`(마지막 녹음 파일이 바뀐 뒤 초) · `size` · `rr`(rr_rec.py 실행) · `rtl`(rtl_fm 수신) · `disk`(%)
+  · `lv`(최근 10초 음량, 0.25초마다 dB 40개, ffmpeg) · `db`(평균) · `mute`(10초 내내 -50dB 아래면 1)
+- 레벨 미터 화면: `tools/esp8266-monitor/esp8266_tft_meter.ino`
 - `install.sh` 를 다시 돌려도 같이 설치됩니다.
