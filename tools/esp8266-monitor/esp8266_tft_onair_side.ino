@@ -4,6 +4,7 @@
 // - 녹음 PC rec_status.json 의 lvf(0.125초 단위 음량 80개)를 받아 흘려 보냄 → 빠르게 움직임
 //   (lvf가 없는 예전 서버면 lv 0.25초 단위로 동작). 실제 방송보다 10~15초 늦음
 // - 상태: REC(초록) / MUTE(노랑: 10초 내내 -50dB 아래) / WARN(노랑) / STOP(빨강) / OFF(회색)
+// - 경고: AM·FM 중 OFF(또는 STOP)가 있으면 화면 전체가 빨강/검정으로 번쩍이고 아래에 "FM OFF" 등 표시
 //
 // 배선: VCC=3V3, GND=GND, SCL=D5, SDA=D7, RES=D4, DC=D2, CS=D0, BL=D1
 // 라이브러리: Adafruit ST7735 and ST7789 Library, Adafruit GFX Library
@@ -33,6 +34,9 @@ const unsigned long PEAK_HOLD = 1000;   // 최고치 머무는 시간(ms)
 const int  ROT = 0;                     // 세로 화면이 거꾸로면 2
 const bool AIR_BLINK = true;            // 녹음 중 ON AIR 깜빡임
 const unsigned long AIR_MS = 700;       // ON AIR 깜빡임 간격(ms)
+const bool ALARM_FLASH = true;          // AM·FM이 OFF면 화면 전체를 빨강/검정으로 번쩍임
+const bool ALARM_ON_STOP = true;        // STOP(녹음 멈춤)일 때도 번쩍임
+const unsigned long ALARM_MS = 500;     // 번쩍임 간격(ms). 화면 전체를 다시 그려서 300보다 짧게는 비추천
 // ===========================
 
 #define TFT_CS   16   // D0
@@ -43,7 +47,8 @@ const unsigned long AIR_MS = 700;       // ON AIR 깜빡임 간격(ms)
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 
 const int W = 240, H = 320;
-const uint16_t BG     = ST77XX_BLACK;
+uint16_t BG = ST77XX_BLACK;            // 바탕색 (경고 때 빨강과 번갈아 바뀜)
+const uint16_t C_FLASH = 0xC060;        // 경고 번쩍임 빨강
 const uint16_t C_GRAY = 0x7BEF;
 const uint16_t C_DARK = 0x18E3;         // 꺼진 LED 칸
 const uint16_t C_GRN  = 0x3EAB;
@@ -79,6 +84,8 @@ Rec recs[2] = { {"AM", AM_URL, 6, 226}, {"FM", FM_URL, 198, 254} };
 int  lastSecShown = -1, airShown = -1;
 unsigned long lastCheck = 0, lastStep[2] = {0, 0}, lastTick = 0, lastBlink = 0;
 bool blinkOn = true;
+bool flashOn = false, alarmWas = false;
+unsigned long lastFlash = 0;
 
 // ---------- 그리기 도우미 ----------
 void textAt(int x, int y, const char* s, uint8_t size, uint16_t fg, uint16_t bg) {
@@ -179,7 +186,29 @@ void drawPill(Rec& r, bool on) {
   textAt(66, r.pillY + 3, b, 2, (on || !blink) ? stateColor(r.state) : bg, bg);
 }
 
+bool alarmActive() {
+  if (!ALARM_FLASH) return false;
+  for (auto& r : recs)
+    if (r.state == ST_OFF || (ALARM_ON_STOP && r.state == ST_STOP)) return true;
+  return false;
+}
+
+void drawWarn() {                            // 경고 문구: "FM OFF", "AM STOP", "AM FM OFF" ...
+  char b[24] = "";
+  bool same = recs[0].state == recs[1].state;
+  for (auto& r : recs) {
+    bool bad = r.state == ST_OFF || (ALARM_ON_STOP && r.state == ST_STOP);
+    if (!bad) continue;
+    if (same) { strcat(b, r.label); strcat(b, " "); }
+    else { strcat(b, r.label); strcat(b, " "); strcat(b, stateText(r.state)); strcat(b, " "); }
+  }
+  if (same) strcat(b, stateText(recs[0].state));
+  tft.fillRect(46, 282, 148, 20, BG);
+  textCenter(120, 284, b, 2, flashOn ? ST77XX_WHITE : C_RED, BG);
+}
+
 void drawInfo() {                            // 아래 작은 글씨: dB · 디스크 · SDR/녹음 프로그램
+  if (alarmActive()) { drawWarn(); return; }
   char b[24];
   for (int k = 0; k < 2; k++) {
     Rec& r = recs[k];
@@ -315,8 +344,22 @@ void drawClock() {
   if (first || t.tm_sec % 10 == 0) {
     if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "WiFi%4ld", (long)WiFi.RSSI());
     else snprintf(buf, sizeof(buf), "NO WiFi ");
-    textCenter(120, 308, buf, 1, WiFi.status() == WL_CONNECTED ? C_GRAY : C_RED, BG);
+    textCenter(120, 308, buf, 1, WiFi.status() == WL_CONNECTED ? C_GRAY : (BG == ST77XX_BLACK ? C_RED : ST77XX_WHITE), BG);
   }
+}
+
+// 화면 전체 다시 그리기 (경고 번쩍임 때 바탕색을 바꿔서)
+void redrawAll() {
+  tft.fillScreen(BG);
+  airShown = -1;
+  updateOnAir();
+  textCenter(24, 308, "AM", 1, ST77XX_WHITE, BG);
+  textCenter(216, 308, "FM", 1, ST77XX_WHITE, BG);
+  lastSecShown = -1;
+  drawClock();
+  for (auto& r : recs) { r.shownState = -1; r.shownLit = -1; r.shownPeak = -1; drawPill(r, true); drawSegs(r); }
+  if (!alarmActive()) tft.fillRect(46, 282, 148, 20, BG);
+  drawInfo();
 }
 
 // ---------- 시작 ----------
@@ -368,6 +411,20 @@ void loop() {
   }
 
   if (now - lastTick >= 20) { lastTick = now; for (auto& r : recs) tickMeter(r); }
+
+  // 경고: 화면 전체 빨강/검정 번쩍임
+  bool alarm = alarmActive();
+  if (alarm && now - lastFlash >= ALARM_MS) {
+    lastFlash = now;
+    flashOn = !flashOn;
+    BG = flashOn ? C_FLASH : ST77XX_BLACK;
+    redrawAll();
+  } else if (!alarm && alarmWas) {           // 경고가 끝나면 원래 화면으로
+    flashOn = false;
+    BG = ST77XX_BLACK;
+    redrawAll();
+  }
+  alarmWas = alarm;
 
   if (now - lastBlink >= AIR_MS) {
     lastBlink = now;
