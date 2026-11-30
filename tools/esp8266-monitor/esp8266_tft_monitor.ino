@@ -26,6 +26,7 @@ const long OK_SEC   = 180;              // 마지막 기록이 3분 이내면 RE
 const long WARN_SEC = 600;              // 10분 이내면 WARN, 넘으면 STOP
 const int  FAIL_MAX = 3;                // 연속 3번(30초) 응답 없을 때만 OFF로 바꿈
 const bool BL_BLINK = false;            // true면 경고 때 백라이트 전체 깜빡임(기본: 끔)
+const bool PORTRAIT = true;             // true: 세로(240x320, AM 위·FM 아래)  false: 가로(320x240, 좌우)
 // ===========================
 
 #define TFT_CS   16   // D0
@@ -35,7 +36,7 @@ const bool BL_BLINK = false;            // true면 경고 때 백라이트 전�
 
 Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 
-const int W = 320, H = 240;
+int W = 320, H = 240;                  // setup()에서 방향에 맞춰 정함
 const uint16_t BG     = ST77XX_BLACK;
 const uint16_t C_HEAD = ST77XX_BLUE;
 const uint16_t C_GRAY = 0x7BEF;
@@ -47,16 +48,34 @@ enum { ST_WAIT, ST_REC, ST_WARN, ST_STOP, ST_OFF };
 struct Rec {
   const char* label;
   const char* url;
-  int  x;              // 카드 왼쪽 위치
+  int  x = 0, y = 0, w = 0, h = 0;   // 카드 위치·크기 (setup()에서 정함)
   int  state = ST_WAIT, shownState = -1, fails = 0;
   long age = -1, size = 0, rr = 0, rtl = 0, disk = 0;
   String file, srvTime;
 };
 
-Rec recs[2] = { {"AM", AM_URL, 4}, {"FM", FM_URL, 162} };
+Rec recs[2] = { {"AM", AM_URL}, {"FM", FM_URL} };
 
 const int HEAD_H = 40;                 // 위쪽 시계 줄 높이
-const int CARD_Y = 44, CARD_W = 154, CARD_H = 150;
+struct Pos { int x, y; };
+Pos P_LAST, P_SIZE, P_DISK, P_SDR, P_FILE;   // 카드 안 글자 위치 (카드 왼쪽 위 기준)
+int INFO_Y, BAR_Y, CLOCK_X, FILE_CHARS;
+
+void setLayout() {
+  if (PORTRAIT) {
+    W = 240; H = 320;
+    recs[0].x = 2; recs[0].y = 44;  recs[0].w = 236; recs[0].h = 120;
+    recs[1].x = 2; recs[1].y = 168; recs[1].w = 236; recs[1].h = 120;
+    P_LAST = {10, 40}; P_DISK = {130, 40}; P_SIZE = {10, 62}; P_SDR = {10, 84}; P_FILE = {8, 106};
+    INFO_Y = 294; BAR_Y = 308; CLOCK_X = (240 - 192) / 2; FILE_CHARS = 37;
+  } else {
+    W = 320; H = 240;
+    recs[0].x = 4;   recs[0].y = 44; recs[0].w = 154; recs[0].h = 150;
+    recs[1].x = 162; recs[1].y = 44; recs[1].w = 154; recs[1].h = 150;
+    P_LAST = {10, 42}; P_SIZE = {10, 64}; P_DISK = {10, 86}; P_SDR = {10, 108}; P_FILE = {8, 134};
+    INFO_Y = 206; BAR_Y = 222; CLOCK_X = 320 - 198; FILE_CHARS = 24;
+  }
+}
 int  lastSecShown = -1, barX = 0;
 unsigned long lastCheck = 0, lastBar = 0, lastBlink = 0;
 bool blinkOn = true;
@@ -103,51 +122,43 @@ void drawTitle(Rec& r, bool on) {
   uint16_t c  = on ? stateColor(r.state) : BG;
   uint16_t tc = on ? ((r.state == ST_WARN || r.state == ST_REC) ? BG : ST77XX_WHITE)
                    : stateColor(r.state);
-  tft.fillRoundRect(r.x + 2, CARD_Y + 2, CARD_W - 4, 34, 5, c);
-  textAt(r.x + 10, CARD_Y + 8, r.label, 3, tc, c);
+  tft.fillRoundRect(r.x + 2, r.y + 2, r.w - 4, 32, 5, c);
+  textAt(r.x + 10, r.y + 7, r.label, 3, tc, c);
   const char* st = stateText(r.state);
   int w = strlen(st) * 18;
-  textAt(r.x + CARD_W - 10 - w, CARD_Y + 8, st, 3, tc, c);
+  textAt(r.x + r.w - 10 - w, r.y + 7, st, 3, tc, c);
 }
 
 void drawCard(Rec& r) {
   uint16_t c = stateColor(r.state);
-  uint16_t tc = (r.state == ST_WARN || r.state == ST_REC) ? BG : ST77XX_WHITE;
 
   if (r.state != r.shownState) {            // 상태가 바뀔 때만 테두리·제목줄 다시 그림
     r.shownState = r.state;
-    tft.fillRect(r.x, CARD_Y, CARD_W, CARD_H, BG);
-    tft.drawRoundRect(r.x, CARD_Y, CARD_W, CARD_H, 6, c);
-    tft.drawRoundRect(r.x + 1, CARD_Y + 1, CARD_W - 2, CARD_H - 2, 6, c);
+    tft.fillRect(r.x, r.y, r.w, r.h, BG);
+    tft.drawRoundRect(r.x, r.y, r.w, r.h, 6, c);
+    tft.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 6, c);
     drawTitle(r, true);
+    if (r.state == ST_OFF || r.state == ST_WAIT)
+      textAt(r.x + P_LAST.x, r.y + P_LAST.y, r.state == ST_OFF ? "NO RESPONSE" : "CHECKING", 2, C_GRAY, BG);
   }
+  if (r.state == ST_OFF || r.state == ST_WAIT) return;
 
-  char line[32], a[12];
-  int y = CARD_Y + 42;
-  if (r.state == ST_OFF || r.state == ST_WAIT) {
-    textAt(r.x + 10, y,      r.state == ST_OFF ? "NO RESPONSE" : "CHECKING   ", 2, C_GRAY, BG);
-    textAt(r.x + 10, y + 22, "           ", 2, BG, BG);
-    textAt(r.x + 10, y + 44, "           ", 2, BG, BG);
-    textAt(r.x + 10, y + 66, "           ", 2, BG, BG);
-    textAt(r.x + 8,  y + 92, "                        ", 1, BG, BG);
-    return;
-  }
-
+  char line[48], a[12];
   fmtAge(r.age, a, sizeof(a));
-  snprintf(line, sizeof(line), "LAST %-6s", a);
-  textAt(r.x + 10, y, line, 2, r.state == ST_REC ? ST77XX_WHITE : stateColor(r.state), BG);
+  snprintf(line, sizeof(line), "LAST %-5s", a);
+  textAt(r.x + P_LAST.x, r.y + P_LAST.y, line, 2, r.state == ST_REC ? ST77XX_WHITE : stateColor(r.state), BG);
 
   snprintf(line, sizeof(line), "SIZE %3ldMB ", r.size / 1048576L);
-  textAt(r.x + 10, y + 22, line, 2, ST77XX_WHITE, BG);
+  textAt(r.x + P_SIZE.x, r.y + P_SIZE.y, line, 2, ST77XX_WHITE, BG);
 
-  snprintf(line, sizeof(line), "DISK %3ld%% ", r.disk);
-  textAt(r.x + 10, y + 44, line, 2, r.disk >= 90 ? ST77XX_RED : ST77XX_WHITE, BG);
+  snprintf(line, sizeof(line), "DISK %3ld%%", r.disk);
+  textAt(r.x + P_DISK.x, r.y + P_DISK.y, line, 2, r.disk >= 90 ? ST77XX_RED : ST77XX_WHITE, BG);
 
   snprintf(line, sizeof(line), "SDR %-3s P%-3s", r.rtl ? "ON" : "OFF", r.rr ? "ON" : "OFF");
-  textAt(r.x + 10, y + 66, line, 2, (r.rtl && r.rr) ? ST77XX_CYAN : ST77XX_RED, BG);
+  textAt(r.x + P_SDR.x, r.y + P_SDR.y, line, 2, (r.rtl && r.rr) ? ST77XX_CYAN : ST77XX_RED, BG);
 
-  snprintf(line, sizeof(line), "%-24.24s", r.file.c_str());   // 최근 녹음 파일 이름
-  textAt(r.x + 8, y + 92, line, 1, C_GRAY, BG);
+  snprintf(line, sizeof(line), "%-*.*s", FILE_CHARS, FILE_CHARS, r.file.c_str());   // 최근 녹음 파일 이름
+  textAt(r.x + P_FILE.x, r.y + P_FILE.y, line, 1, C_GRAY, BG);
 }
 
 // ---------- JSON 간단 읽기 ----------
@@ -207,12 +218,12 @@ void fetch(Rec& r) {
 // ---------- 화면 위·아래 ----------
 void drawHeader() {
   tft.fillRect(0, 0, W, HEAD_H, C_HEAD);
-  textAt(6, 13, "AM/FM", 2, ST77XX_WHITE, C_HEAD);
+  if (!PORTRAIT) textAt(6, 13, "AM/FM", 2, ST77XX_WHITE, C_HEAD);
 }
 
 void drawClock() {
   time_t now = time(nullptr);
-  if (now < 100000) { textAt(W - 198, 4, "--:--:--", 4, ST77XX_YELLOW, C_HEAD); return; }
+  if (now < 100000) { textAt(CLOCK_X, 4, "--:--:--", 4, ST77XX_YELLOW, C_HEAD); return; }
   struct tm t;
   localtime_r(&now, &t);
   if (t.tm_sec == lastSecShown) return;
@@ -221,21 +232,21 @@ void drawClock() {
 
   char buf[24];
   snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
-  textAt(W - 198, 4, buf, 4, ST77XX_YELLOW, C_HEAD);   // 큰 시계 (글자 24x32)
+  textAt(CLOCK_X, 4, buf, 4, ST77XX_YELLOW, C_HEAD);   // 큰 시계 (글자 24x32)
 
   if (t.tm_sec % 10 == 0 || first) {
     snprintf(buf, sizeof(buf), "%04d-%02d-%02d %s", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, WDAY[t.tm_wday]);
-    textAt(6, 206, buf, 1, ST77XX_WHITE, BG);
+    textAt(6, INFO_Y, buf, 1, ST77XX_WHITE, BG);
     if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "WiFi %4lddBm ", (long)WiFi.RSSI());
     else snprintf(buf, sizeof(buf), "WiFi LOST    ");
-    textAt(W - 84, 206, buf, 1, WiFi.status() == WL_CONNECTED ? ST77XX_WHITE : ST77XX_RED, BG);
+    textAt(W - 84, INFO_Y, buf, 1, WiFi.status() == WL_CONNECTED ? ST77XX_WHITE : ST77XX_RED, BG);
   }
 }
 
 void stepBar() {
   const int x0 = 6, w = W - 12;
-  if (barX >= w) { tft.fillRect(x0, 222, w, 6, BG); barX = 0; }
-  tft.fillRect(x0 + barX, 222, 4, 6, ST77XX_MAGENTA);
+  if (barX >= w) { tft.fillRect(x0, BAR_Y, w, 6, BG); barX = 0; }
+  tft.fillRect(x0 + barX, BAR_Y, 4, 6, ST77XX_MAGENTA);
   barX += 4;
 }
 
@@ -246,17 +257,18 @@ void setup() {
   digitalWrite(TFT_BL, HIGH);
 
   tft.init(240, 320);
-  tft.setRotation(1);
+  setLayout();
+  tft.setRotation(PORTRAIT ? 0 : 1);   // 세로 화면이 거꾸로면 0을 2로 바꾸기
   tft.fillScreen(BG);
-  textAt(70, 100, "WiFi connecting", 2, ST77XX_WHITE, BG);
-  textAt(70, 124, WIFI_SSID, 2, ST77XX_YELLOW, BG);
+  textAt(20, 100, "WiFi connecting", 2, ST77XX_WHITE, BG);
+  textAt(20, 124, WIFI_SSID, 2, ST77XX_YELLOW, BG);
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) {
     delay(500);
-    tft.fillRect(70 + (i % 18) * 10, 150, 6, 6, (i / 18) % 2 ? BG : ST77XX_WHITE);
+    tft.fillRect(20 + (i % 18) * 10, 150, 6, 6, (i / 18) % 2 ? BG : ST77XX_WHITE);
   }
 
   configTime(9 * 3600, 0, "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
