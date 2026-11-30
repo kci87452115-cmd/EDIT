@@ -1,5 +1,5 @@
 // NodeMCU v1.0(ESP8266) + AOKIN 2.0" ST7789V(240x320 세로) ON AIR 스튜디오 화면
-// - 위: ON AIR 표시 (AM·FM 모두 녹음 중이면 켜짐, 하나만이면 깜빡임, 둘 다 멈추면 꺼짐)
+// - 위: 빨간 ON AIR 표시 (녹음 중이면 깜빡임, AM·FM 둘 다 멈추면 꺼짐)
 // - 가운데: 큰 시계(인터넷 시간, 한국시간)와 날짜
 // - 아래: AM·FM 세로 LED 레벨 미터 (15칸, 4dB 간격, 최고치 표시)
 //   녹음 PC의 rec_status.json에서 최근 10초 음량(0.25초 단위 40개)을 받아 흘려 보냄 (실제보다 10~15초 늦음)
@@ -29,6 +29,8 @@ const long WARN_SEC = 600;              // 10분 이내면 WARN, 넘으면 STOP
 const int  FAIL_MAX = 4;                // 연속 4번(20초) 응답 없으면 OFF
 const int  DB_FLOOR = -60;              // 미터 바닥 dB (15칸 x 4dB)
 const int  ROT = 0;                     // 세로 화면이 거꾸로면 2
+const bool AIR_BLINK = true;            // true: 녹음 중이면 ON AIR 깜빡임, false: 계속 켜짐
+const unsigned long AIR_MS = 700;       // ON AIR 깜빡임 간격(ms)
 // ===========================
 
 #define TFT_CS   16   // D0
@@ -134,9 +136,9 @@ void drawOnAir(int mode) {          // 0: 꺼짐, 1: 켜짐
 
 void updateOnAir() {
   int n = recording(recs[0]) + recording(recs[1]);
-  if (n == 2) drawOnAir(1);                 // 둘 다 녹음 중: 계속 켜짐
-  else if (n == 1) drawOnAir(blinkOn);      // 하나만: 깜빡임
-  else drawOnAir(0);                        // 둘 다 멈춤: 꺼짐
+  if (n == 0) { drawOnAir(0); return; }     // 둘 다 멈춤: 꺼짐
+  if (AIR_BLINK) drawOnAir(blinkOn);        // 녹음 중: 빨간 ON AIR 깜빡임
+  else drawOnAir(1);
 }
 
 // ---------- 미터 ----------
@@ -358,7 +360,7 @@ void loop() {
 
   if (now - lastTick >= 40) { lastTick = now; for (auto& r : recs) tickMeter(r); }
 
-  if (now - lastBlink >= 600) {
+  if (now - lastBlink >= AIR_MS) {
     lastBlink = now;
     blinkOn = !blinkOn;
     updateOnAir();
