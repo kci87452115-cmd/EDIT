@@ -28,6 +28,7 @@ const unsigned long CHECK_MS = 5000;    // 확인 간격 (서버는 10초마다 
 const long OK_SEC   = 180;              // 마지막 기록 3분 이내면 정상
 const long WARN_SEC = 600;              // 10분 이내면 WARN, 넘으면 STOP
 const int  FAIL_MAX = 4;                // 연속 4번(20초) 응답 없으면 OFF
+const unsigned long STALE_MS = 90000;   // 상태 파일 시각이 90초 넘게 그대로면 OFF (녹음 PC 상태 스크립트 멈춤)
 const int  DB_FLOOR = -60;              // 미터 바닥 dB
 const float FALL = 1.1;                 // 내려가는 속도 (칸/20ms). 클수록 빨리 떨어짐
 const unsigned long PEAK_HOLD = 1000;   // 최고치 머무는 시간(ms)
@@ -73,6 +74,7 @@ struct Rec {
   int  state = ST_WAIT, shownState = -1, fails = 0;
   long age = -1, size = 0, rr = 0, rtl = 0, disk = 0, db = -90, mute = 0;
   String srvTime;
+  unsigned long lastNew = 0;                // 상태 파일 시각이 마지막으로 바뀐 때
   int  q[QMAX]; int qlen = 0;
   unsigned long stepBase = 125;              // 자료 간격 (lvf 125ms / lv 250ms)
   float lvl = 0; int target = 0;
@@ -81,7 +83,7 @@ struct Rec {
 
 Rec recs[2] = { {"AM", AM_URL, 6, 226}, {"FM", FM_URL, 198, 254} };
 
-int  lastSecShown = -1, airShown = -1;
+int  lastSecShown = -1, lastMinShown = -1, airShown = -1;
 unsigned long lastCheck = 0, lastStep[2] = {0, 0}, lastTick = 0, lastBlink = 0;
 bool blinkOn = true;
 bool flashOn = false, alarmWas = false;
@@ -193,18 +195,22 @@ bool alarmActive() {
   return false;
 }
 
-void drawWarn() {                            // 경고 문구: "FM OFF", "AM STOP", "AM FM OFF" ...
+void drawWarn() {                            // 경고 문구: "FM OFF", "AM STOP", "AM FM OFF", "NO WIFI"
   char b[24] = "";
+  if (WiFi.status() != WL_CONNECTED) strcpy(b, "NO WIFI ");
   bool same = recs[0].state == recs[1].state;
   for (auto& r : recs) {
     bool bad = r.state == ST_OFF || (ALARM_ON_STOP && r.state == ST_STOP);
-    if (!bad) continue;
+    if (!bad || b[0] == 'N') continue;
     if (same) { strcat(b, r.label); strcat(b, " "); }
     else { strcat(b, r.label); strcat(b, " "); strcat(b, stateText(r.state)); strcat(b, " "); }
   }
-  if (same) strcat(b, stateText(recs[0].state));
-  tft.fillRect(46, 282, 148, 20, BG);
-  textCenter(120, 284, b, 2, flashOn ? ST77XX_WHITE : C_RED, BG);
+  if (same && b[0] != 'N') strcat(b, stateText(recs[0].state));
+  int n = strlen(b);
+  while (n > 0 && b[n - 1] == ' ') b[--n] = 0;          // 끝 공백 지우기
+  tft.fillRect(46, 282, 148, 20, BG);                    // 양옆 미터(x 6~42, 198~234)와 겹치지 않는 자리
+  if (n <= 12) textCenter(120, 284, b, 2, flashOn ? ST77XX_WHITE : C_RED, BG);
+  else         textCenter(120, 288, b, 1, flashOn ? ST77XX_WHITE : C_RED, BG);
 }
 
 void drawInfo() {                            // 아래 작은 글씨: dB · 디스크 · SDR/녹음 프로그램
@@ -275,7 +281,7 @@ void fetch(Rec& r) {
   if (WiFi.status() == WL_CONNECTED) {
     WiFiClient client;
     HTTPClient http;
-    http.setTimeout(2500);
+    http.setTimeout(1200);              // 사내망은 보통 수십 ms 안에 응답
     if (http.begin(client, r.url)) {
       if (http.GET() == 200) {
         String body = http.getString();
@@ -290,7 +296,7 @@ void fetch(Rec& r) {
           r.mute = jnum(body, "mute");
           String t = jstr(body, "time");
           if (t != r.srvTime) {                       // 새 자료일 때만 음량을 줄에 넣음
-            r.srvTime = t;
+            r.srvTime = t; r.lastNew = millis();
             static int lv[96];
             int n = jarr(body, "lvf", lv, 96);        // 0.125초 단위
             r.stepBase = 125;
@@ -307,6 +313,7 @@ void fetch(Rec& r) {
       http.end();
     }
   }
+  if (ok && r.lastNew && millis() - r.lastNew > STALE_MS) ok = false, r.fails = FAIL_MAX;   // 자료가 더 이상 안 바뀜
   if (!ok) {
     if (++r.fails >= FAIL_MAX) r.state = ST_OFF; else return;
   } else if (r.age > WARN_SEC)                       r.state = ST_STOP;
@@ -333,7 +340,8 @@ void drawClock() {
   if (t.tm_sec == lastSecShown) return;
   bool first = lastSecShown < 0;
   lastSecShown = t.tm_sec;
-  if (first || t.tm_sec == 0) {                      // 시·분은 바뀔 때만 (큰 글자라 느림)
+  if (first || t.tm_min != lastMinShown) {          // 시·분은 바뀔 때만 (큰 글자라 느림, 0초를 놓쳐도 갱신)
+    lastMinShown = t.tm_min;
     snprintf(buf, sizeof(buf), "%02d", t.tm_hour);  textCenter(120, 54, buf, 7, ST77XX_WHITE, BG);
     snprintf(buf, sizeof(buf), "%02d", t.tm_min);   textCenter(120, 118, buf, 7, ST77XX_WHITE, BG);
     snprintf(buf, sizeof(buf), "%02d-%02d %s", t.tm_mon + 1, t.tm_mday, WDAY[t.tm_wday]);
@@ -355,7 +363,7 @@ void redrawAll() {
   updateOnAir();
   textCenter(24, 308, "AM", 1, ST77XX_WHITE, BG);
   textCenter(216, 308, "FM", 1, ST77XX_WHITE, BG);
-  lastSecShown = -1;
+  lastSecShown = -1; lastMinShown = -1;
   drawClock();
   for (auto& r : recs) { r.shownState = -1; r.shownLit = -1; r.shownPeak = -1; drawPill(r, true); drawSegs(r); }
   if (!alarmActive()) tft.fillRect(46, 282, 148, 20, BG);

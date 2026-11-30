@@ -27,6 +27,7 @@ const unsigned long CHECK_MS = 5000;    // 확인 간격 (서버는 10초마다 
 const long OK_SEC   = 180;              // 마지막 기록 3분 이내면 정상
 const long WARN_SEC = 600;              // 10분 이내면 WARN, 넘으면 STOP
 const int  FAIL_MAX = 4;                // 연속 4번(20초) 응답 없으면 OFF
+const unsigned long STALE_MS = 90000;   // 상태 파일 시각이 90초 넘게 그대로면 OFF (녹음 PC 상태 스크립트 멈춤)
 const int  DB_FLOOR = -60;              // 미터 바닥 dB (15칸 x 4dB)
 const int  ROT = 0;                     // 세로 화면이 거꾸로면 2
 const bool AIR_BLINK = true;            // true: 녹음 중이면 ON AIR 깜빡임, false: 계속 켜짐
@@ -66,6 +67,7 @@ struct Rec {
   int  state = ST_WAIT, shownState = -1, fails = 0;
   long age = -1, size = 0, rr = 0, rtl = 0, disk = 0, db = -90, mute = 0;
   String srvTime;
+  unsigned long lastNew = 0;                // 상태 파일 시각이 마지막으로 바뀐 때
   int  q[QMAX]; int qlen = 0;                // 앞으로 흘려 보낼 음량(dB)
   float lvl = 0;                             // 지금 켜진 칸 수 (부드럽게 내려감)
   int  target = 0;                           // 목표 칸 수
@@ -255,7 +257,7 @@ void fetch(Rec& r) {
   if (WiFi.status() == WL_CONNECTED) {
     WiFiClient client;
     HTTPClient http;
-    http.setTimeout(2500);
+    http.setTimeout(1200);              // 사내망은 보통 수십 ms 안에 응답
     if (http.begin(client, r.url)) {
       if (http.GET() == 200) {
         String body = http.getString();
@@ -270,7 +272,7 @@ void fetch(Rec& r) {
           r.mute = jnum(body, "mute");
           String t = jstr(body, "time");
           if (t != r.srvTime) {                       // 새 자료일 때만 음량을 줄에 넣음
-            r.srvTime = t;
+            r.srvTime = t; r.lastNew = millis();
             int lv[48];
             int n = jarr(body, "lv", lv, 48);
             if (r.qlen + n > QMAX) {
@@ -285,6 +287,7 @@ void fetch(Rec& r) {
       http.end();
     }
   }
+  if (ok && r.lastNew && millis() - r.lastNew > STALE_MS) ok = false, r.fails = FAIL_MAX;   // 자료가 더 이상 안 바뀜
   if (!ok) {
     if (++r.fails >= FAIL_MAX) r.state = ST_OFF; else return;
   } else if (r.age > WARN_SEC)                       r.state = ST_STOP;
