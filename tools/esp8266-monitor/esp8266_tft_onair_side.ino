@@ -5,6 +5,7 @@
 //   (lvf가 없는 예전 서버면 lv 0.25초 단위로 동작). 실제 방송보다 10~15초 늦음
 // - 상태: REC(초록) / MUTE(노랑: 10초 내내 -50dB 아래) / WARN(노랑) / STOP(빨강) / OFF(회색)
 // - 경고: AM·FM 중 OFF(또는 STOP)가 있으면 화면 전체가 빨강/검정으로 번쩍이고 아래에 "FM OFF" 등 표시
+// - 배터리: 맨 아래 "B 80% 8.01V" (A0, 560kΩ). 너무 낮으면 잠자기로 배터리 보호
 //
 // 배선: VCC=3V3, GND=GND, SCL=D5, SDA=D7, RES=D4, DC=D2, CS=D0, BL=D1
 // 라이브러리: Adafruit ST7735 and ST7789 Library, Adafruit GFX Library
@@ -38,6 +39,12 @@ const unsigned long AIR_MS = 700;       // ON AIR 깜빡임 간격(ms)
 const bool ALARM_FLASH = true;          // AM·FM이 OFF면 화면 전체를 빨강/검정으로 번쩍임
 const bool ALARM_ON_STOP = true;        // STOP(녹음 멈춤)일 때도 번쩍임
 const unsigned long ALARM_MS = 500;     // 번쩍임 간격(ms). 화면 전체를 다시 그려서 300보다 짧게는 비추천
+// 배터리 (2S 리튬 8.4V → 강압 5V → Vin, 배터리+ ─ 560kΩ ─ A0)
+const bool  BAT_ENABLE   = true;        // A0로 배터리 전압 표시
+const float BAT_FULL_ADC = 8.80;        // A0가 최대(1023)일 때 배터리 전압. 테스터 값과 다르면 비율만큼 고치기
+const int   BAT_CELLS    = 2;           // 직렬 셀 수 (8V대 = 2)
+const float BAT_LOW_V    = 7.0;         // 이 아래면 BAT 빨강 깜빡임 (셀당 3.5V)
+const float BAT_CUT_V    = 6.6;         // 이 아래가 30초 계속되면 화면·Wi-Fi 끄고 잠자기 (셀당 3.3V, 배터리 보호)
 // ===========================
 
 #define TFT_CS   16   // D0
@@ -326,6 +333,61 @@ void fetch(Rec& r) {
   drawInfo();
 }
 
+// ---------- 배터리 ----------
+float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
+int   batLowCount = 0;
+
+float readBatteryRaw() {
+  long sum = 0;
+  for (int i = 0; i < 16; i++) { sum += analogRead(A0); delay(1); }
+  return sum / 16.0f / 1023.0f * BAT_FULL_ADC;
+}
+
+int batteryPercent(float v) {                 // 리튬 셀 전압 → 잔량 % (대략, 쓰는 중 전압 기준)
+  const float V[] = {3.30, 3.50, 3.60, 3.70, 3.75, 3.85, 4.00, 4.20};
+  const int   P[] = {   0,    5,   15,   30,   40,   60,   80,  100};
+  v /= BAT_CELLS;
+  if (v <= V[0]) return 0;
+  for (int i = 1; i < 8; i++)
+    if (v <= V[i]) return P[i - 1] + (v - V[i - 1]) / (V[i] - V[i - 1]) * (P[i] - P[i - 1]);
+  return 100;
+}
+
+void batterySleep() {                          // 배터리 보호: 알리고 끄기 (RST 버튼이나 전원 다시 넣으면 켜짐)
+  BG = ST77XX_BLACK;
+  tft.fillScreen(BG);
+  textCenter(120, 120, "BATTERY", 3, C_RED, BG);
+  textCenter(120, 150, "LOW", 3, C_RED, BG);
+  char b[16]; snprintf(b, sizeof(b), "%.2fV", batV);
+  textCenter(120, 190, b, 2, ST77XX_WHITE, BG);
+  textCenter(120, 220, "charge & reset", 1, C_GRAY, BG);
+  delay(5000);
+  digitalWrite(TFT_BL, LOW);
+  tft.enableSleep(true);
+  WiFi.mode(WIFI_OFF);
+  ESP.deepSleep(0);                            // 무기한 잠자기
+}
+
+void updateBattery() {                         // 10초마다
+  if (!BAT_ENABLE) return;
+  float v = readBatteryRaw();
+  if (v < 3.0f) { batV = -1; batLowCount = 0; return; }       // A0에 아무것도 없음
+  batV = (batV < 0) ? v : batV * 0.7f + v * 0.3f;              // 출렁임 줄이기
+  if (batV < BAT_CUT_V) { if (++batLowCount >= 3) batterySleep(); }
+  else batLowCount = 0;
+}
+
+void drawBattery(bool on) {                    // 맨 아래 오른쪽 "B 80% 8.01V"
+  if (!BAT_ENABLE || batV < 0) return;
+  char b[16];
+  int pct = batteryPercent(batV);
+  snprintf(b, sizeof(b), "B%3d%% %.2fV", pct, batV);
+  uint16_t c = batV < BAT_LOW_V ? C_RED : (pct <= 15 ? C_YEL : C_GRAY);
+  if (BG != ST77XX_BLACK && c == C_RED) c = ST77XX_WHITE;
+  bool blink = batV < BAT_LOW_V;
+  textAt(112, 308, b, 1, (on || !blink) ? c : BG, BG);
+}
+
 // ---------- 시계 ----------
 void drawClock() {
   time_t now = time(nullptr);
@@ -350,9 +412,13 @@ void drawClock() {
   snprintf(buf, sizeof(buf), "%02d", t.tm_sec);
   textCenter(120, 180, buf, 3, C_YEL, BG);
   if (first || t.tm_sec % 10 == 0) {
-    if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "WiFi%4ld", (long)WiFi.RSSI());
-    else snprintf(buf, sizeof(buf), "NO WiFi ");
-    textCenter(120, 308, buf, 1, WiFi.status() == WL_CONNECTED ? C_GRAY : (BG == ST77XX_BLACK ? C_RED : ST77XX_WHITE), BG);
+    if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "W%4ld", (long)WiFi.RSSI());
+    else snprintf(buf, sizeof(buf), "NOWiFi");
+    uint16_t wc = WiFi.status() == WL_CONNECTED ? C_GRAY : (BG == ST77XX_BLACK ? C_RED : ST77XX_WHITE);
+    if (BAT_ENABLE && batV >= 0) textAt(66, 308, buf, 1, wc, BG);          // 배터리 있으면 왼쪽에
+    else textCenter(120, 308, buf, 1, wc, BG);
+    if (!first) updateBattery();
+    drawBattery(true);
   }
 }
 
@@ -391,6 +457,7 @@ void setup() {
   }
   configTime(9 * 3600, 0, "pool.ntp.org", "time.google.com", "kr.pool.ntp.org");
 
+  updateBattery();
   tft.fillScreen(BG);
   drawOnAir(0);
   textCenter(24, 308, "AM", 1, ST77XX_WHITE, BG);
@@ -439,6 +506,7 @@ void loop() {
     blinkOn = !blinkOn;
     updateOnAir();
     for (auto& r : recs) if (r.state != ST_WAIT && r.state != ST_REC) drawPill(r, blinkOn);
+    if (batV >= 0 && batV < BAT_LOW_V) drawBattery(blinkOn);
   }
 
   delay(1);
