@@ -62,6 +62,7 @@ const uint16_t C_DARK = 0x18E3;         // 꺼진 LED 칸
 const uint16_t C_GRN  = 0x3EAB;
 const uint16_t C_YEL  = 0xFE87;
 const uint16_t C_RED  = 0xF9C6;
+const uint16_t C_DATE = 0x369F;         // 날짜 하늘색
 const uint16_t C_AIR  = 0xF8A2;         // ON AIR 켜짐
 const uint16_t C_AIR0 = 0x4841;         // ON AIR 꺼짐
 const uint16_t C_AIRT = 0x7186;
@@ -89,7 +90,7 @@ struct Rec {
   int  shownLit = -1, peak = 0, shownPeak = -1; unsigned long peakAt = 0;
 };
 
-Rec recs[2] = { {"AM", AM_URL, 6, 226}, {"FM", FM_URL, 198, 254} };
+Rec recs[2] = { {"AM", AM_URL, 6, 220}, {"FM", FM_URL, 198, 246} };
 
 float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
 // 주의: Arduino IDE는 첫 함수 앞에 함수 선언을 자동으로 넣으므로, 모든 함수는 struct Rec 아래에 둔다
@@ -225,9 +226,9 @@ void drawWarn() {                            // 경고 문구: "FM OFF", "AM STO
   if (same && b[0] != 'N') strcat(b, stateText(recs[0].state));
   int n = strlen(b);
   while (n > 0 && b[n - 1] == ' ') b[--n] = 0;          // 끝 공백 지우기
-  tft.fillRect(46, 282, 148, 20, BG);                    // 양옆 미터(x 6~42, 198~234)와 겹치지 않는 자리
-  if (n <= 12) textCenter(120, 284, b, 2, flashOn ? ST77XX_WHITE : C_RED, BG);
-  else         textCenter(120, 288, b, 1, flashOn ? ST77XX_WHITE : C_RED, BG);
+  tft.fillRect(46, 272, 148, 20, BG);                    // 양옆 미터(x 6~42, 198~234)와 겹치지 않는 자리
+  if (n <= 12) textCenter(120, 274, b, 2, flashOn ? ST77XX_WHITE : C_RED, BG);
+  else         textCenter(120, 278, b, 1, flashOn ? ST77XX_WHITE : C_RED, BG);
 }
 
 void drawInfo() {                            // 아래 작은 글씨: dB · 디스크 · SDR/녹음 프로그램
@@ -238,7 +239,7 @@ void drawInfo() {                            // 아래 작은 글씨: dB · 디�
     if (r.state == ST_OFF || r.state == ST_WAIT) snprintf(b, sizeof(b), "%s  no response  ", r.label);
     else snprintf(b, sizeof(b), "%s%4lddB D%2ld%% %s%s ", r.label, r.db, r.disk, r.rtl ? "S" : "-", r.rr ? "P" : "-");
     bool bad = r.disk >= 90 || ((r.state != ST_OFF && r.state != ST_WAIT) && (!r.rtl || !r.rr));
-    textCenter(120, 284 + k * 10, b, 1, bad ? C_RED : C_GRAY, BG);
+    textCenter(120, 274 + k * 10, b, 1, bad ? C_RED : C_GRAY, BG);
   }
 }
 
@@ -409,8 +410,8 @@ void drawClock() {
   time_t now = time(nullptr);
   char buf[24];
   if (now < 100000) {
-    textCenter(120, 54, "--", 7, ST77XX_WHITE, BG);
-    textCenter(120, 118, "--", 7, ST77XX_WHITE, BG);
+    textCenter(120, 48, "--", 7, ST77XX_WHITE, BG);
+    textCenter(120, 110, "--", 7, ST77XX_WHITE, BG);
     return;
   }
   struct tm t;
@@ -420,13 +421,13 @@ void drawClock() {
   lastSecShown = t.tm_sec;
   if (first || t.tm_min != lastMinShown) {          // 시·분은 바뀔 때만 (큰 글자라 느림, 0초를 놓쳐도 갱신)
     lastMinShown = t.tm_min;
-    snprintf(buf, sizeof(buf), "%02d", t.tm_hour);  textCenter(120, 54, buf, 7, ST77XX_WHITE, BG);
-    snprintf(buf, sizeof(buf), "%02d", t.tm_min);   textCenter(120, 118, buf, 7, ST77XX_WHITE, BG);
+    snprintf(buf, sizeof(buf), "%02d", t.tm_hour);  textCenter(120, 48, buf, 7, ST77XX_WHITE, BG);
+    snprintf(buf, sizeof(buf), "%02d", t.tm_min);   textCenter(120, 110, buf, 7, ST77XX_WHITE, BG);
     snprintf(buf, sizeof(buf), "%02d-%02d %s", t.tm_mon + 1, t.tm_mday, WDAY[t.tm_wday]);
-    textCenter(120, 210, buf, 1, C_GRAY, BG);
+    textCenter(120, 198, buf, 2, C_DATE, BG);              // 월-일 요일 (2배 크기)
   }
   snprintf(buf, sizeof(buf), "%02d", t.tm_sec);
-  textCenter(120, 180, buf, 3, C_YEL, BG);
+  textCenter(120, 170, buf, 3, C_YEL, BG);
   if (first || t.tm_sec % 10 == 0) {
     if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "WiFi%4ld", (long)WiFi.RSSI());
     else snprintf(buf, sizeof(buf), "NO WiFi ");
@@ -451,7 +452,7 @@ void redrawAll() {
   lastSecShown = -1; lastMinShown = -1;
   drawClock();
   for (auto& r : recs) { r.shownState = -1; r.shownLit = -1; r.shownPeak = -1; drawPill(r, true); drawSegs(r); }
-  if (!alarmActive()) tft.fillRect(46, 282, 148, 20, BG);
+  if (!alarmActive()) tft.fillRect(46, 272, 148, 20, BG);
   drawInfo();
 }
 
