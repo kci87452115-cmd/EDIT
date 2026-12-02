@@ -39,9 +39,9 @@ const unsigned long AIR_MS = 700;       // ON AIR 깜빡임 간격(ms)
 const bool ALARM_FLASH = true;          // AM·FM이 OFF면 화면 전체를 빨강/검정으로 번쩍임
 const bool ALARM_ON_STOP = true;        // STOP(녹음 멈춤)일 때도 번쩍임
 const unsigned long ALARM_MS = 500;     // 번쩍임 간격(ms). 화면 전체를 다시 그려서 300보다 짧게는 비추천
-// 배터리 (2S 리튬 8.4V → 강압 5V → Vin, 배터리+ ─ 560kΩ ─ A0)
+// 배터리 (2S 리튬 8.4V → 강압 5V → Vin, 배터리+ ─ 1MΩ ─ A0)
 const bool  BAT_ENABLE   = true;        // A0로 배터리 전압 표시
-const float BAT_FULL_ADC = 8.80;        // A0가 최대(1023)일 때 배터리 전압. 테스터 값과 다르면 비율만큼 고치기
+const float BAT_FULL_ADC = 13.2;        // 1MΩ 기준 (560kΩ이면 8.8). 테스터 값과 다르면: 13.2 × 테스터V ÷ 화면V
 const int   BAT_CELLS    = 2;           // 직렬 셀 수 (8V대 = 2)
 const float BAT_LOW_V    = 7.0;         // 이 아래면 BAT 빨강 깜빡임 (셀당 3.5V)
 const float BAT_CUT_V    = 6.6;         // 이 아래가 30초 계속되면 화면·Wi-Fi 끄고 잠자기 (셀당 3.3V, 배터리 보호)
