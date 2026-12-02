@@ -5,7 +5,7 @@
 //   (lvf가 없는 예전 서버면 lv 0.25초 단위로 동작). 실제 방송보다 10~15초 늦음
 // - 상태: REC(초록) / MUTE(노랑: 10초 내내 -50dB 아래) / WARN(노랑) / STOP(빨강) / OFF(회색)
 // - 경고: AM·FM 중 OFF(또는 STOP)가 있으면 화면 전체가 빨강/검정으로 번쩍이고 아래에 "FM OFF" 등 표시
-// - 배터리: 맨 아래 "B 80% 8.01V" (A0, 560kΩ). 너무 낮으면 잠자기로 배터리 보호
+// - 배터리: ON AIR 오른쪽 4칸 아이콘 + % (A0, 560kΩ 또는 1MΩ). 너무 낮으면 잠자기로 배터리 보호
 //
 // 배선: VCC=3V3, GND=GND, SCL=D5, SDA=D7, RES=D4, DC=D2, CS=D0, BL=D1
 // 라이브러리: Adafruit ST7735 and ST7789 Library, Adafruit GFX Library
@@ -68,6 +68,9 @@ const uint16_t C_AIRT = 0x7186;
 const char* WDAY[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
 
 enum { ST_WAIT, ST_REC, ST_MUTE, ST_WARN, ST_STOP, ST_OFF };
+
+float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
+bool batIcon() { return BAT_ENABLE && batV >= 0; }
 
 // 미터 모양: 24칸, 칸 간격 12px(높이 10px), 맨 아래 y=302
 const int NSEG = 24, SEG_STEP = 12, SEG_H = 10, METER_W = 36, METER_BASE = 302;
@@ -156,8 +159,13 @@ void drawOnAir(int mode) {
   if (mode == airShown) return;
   airShown = mode;
   uint16_t bg = mode ? C_AIR : C_AIR0;
-  tft.fillRoundRect(52, 8, 136, 32, 7, bg);
-  textAt(84, 16, "ON AIR", 2, mode ? ST77XX_WHITE : C_AIRT, bg);
+  if (batIcon()) {                             // 배터리 아이콘이 있으면 ON AIR를 줄여 오른쪽에 자리
+    tft.fillRoundRect(52, 8, 96, 32, 7, bg);
+    textAt(64, 16, "ON AIR", 2, mode ? ST77XX_WHITE : C_AIRT, bg);
+  } else {
+    tft.fillRoundRect(52, 8, 136, 32, 7, bg);
+    textAt(84, 16, "ON AIR", 2, mode ? ST77XX_WHITE : C_AIRT, bg);
+  }
 }
 
 void updateOnAir() {
@@ -334,7 +342,6 @@ void fetch(Rec& r) {
 }
 
 // ---------- 배터리 ----------
-float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
 int   batLowCount = 0;
 
 float readBatteryRaw() {
@@ -377,18 +384,25 @@ void updateBattery() {                         // 10초마다
   else batLowCount = 0;
 }
 
-void drawBattery(bool on) {                    // 맨 아래 오른쪽 "B 80% 8.01V"
-  if (!BAT_ENABLE || batV < 0) return;
-  char b[16];
+void drawBattery(bool on) {                    // ON AIR 오른쪽: 4칸 배터리 아이콘 + %
+  if (!batIcon()) return;
   int pct = batteryPercent(batV);
-  snprintf(b, sizeof(b), "B%3d%% %.2fV", pct, batV);
-  uint16_t c = batV < BAT_LOW_V ? C_RED : (pct <= 15 ? C_YEL : C_GRAY);
-  if (BG != ST77XX_BLACK && c == C_RED) c = ST77XX_WHITE;
-  bool blink = batV < BAT_LOW_V;
-  textAt(112, 308, b, 1, (on || !blink) ? c : BG, BG);
+  uint16_t c = batV < BAT_LOW_V ? C_RED : (pct <= 15 ? C_YEL : C_GRN);
+  if (BG != ST77XX_BLACK && c == C_RED) c = ST77XX_WHITE;     // 경고 번쩍임(빨강 바탕) 중에도 보이게
+  tft.fillRect(152, 8, 40, 34, BG);
+  if (!on && batV < BAT_LOW_V) return;                         // 부족하면 깜빡임
+  tft.drawRect(154, 12, 30, 16, c);
+  tft.drawRect(155, 13, 28, 14, c);
+  tft.fillRect(184, 17, 3, 6, c);                              // 꼭지
+  int n = (pct + 24) / 25;                                     // 1~25% 1칸 ... 76~100% 4칸
+  for (int i = 0; i < 4; i++) tft.fillRect(157 + i * 7, 15, 5, 10, i < n ? c : C_DARK);
+  char b[8]; snprintf(b, sizeof(b), "%d%%", pct);
+  textCenter(169, 32, b, 1, c, BG);
 }
 
 // ---------- 시계 ----------
+void redrawAll();
+
 void drawClock() {
   time_t now = time(nullptr);
   char buf[24];
@@ -412,12 +426,15 @@ void drawClock() {
   snprintf(buf, sizeof(buf), "%02d", t.tm_sec);
   textCenter(120, 180, buf, 3, C_YEL, BG);
   if (first || t.tm_sec % 10 == 0) {
-    if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "W%4ld", (long)WiFi.RSSI());
-    else snprintf(buf, sizeof(buf), "NOWiFi");
+    if (WiFi.status() == WL_CONNECTED) snprintf(buf, sizeof(buf), "WiFi%4ld", (long)WiFi.RSSI());
+    else snprintf(buf, sizeof(buf), "NO WiFi ");
     uint16_t wc = WiFi.status() == WL_CONNECTED ? C_GRAY : (BG == ST77XX_BLACK ? C_RED : ST77XX_WHITE);
-    if (BAT_ENABLE && batV >= 0) textAt(66, 308, buf, 1, wc, BG);          // 배터리 있으면 왼쪽에
-    else textCenter(120, 308, buf, 1, wc, BG);
-    if (!first) updateBattery();
+    textCenter(120, 308, buf, 1, wc, BG);
+    if (!first) {
+      bool had = batIcon();
+      updateBattery();
+      if (had != batIcon()) { redrawAll(); return; }          // 배터리 연결/분리 → ON AIR 폭 바뀜
+    }
     drawBattery(true);
   }
 }
