@@ -69,8 +69,6 @@ const char* WDAY[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
 
 enum { ST_WAIT, ST_REC, ST_MUTE, ST_WARN, ST_STOP, ST_OFF };
 
-float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
-bool batIcon() { return BAT_ENABLE && batV >= 0; }
 
 // 미터 모양: 24칸, 칸 간격 12px(높이 10px), 맨 아래 y=302
 const int NSEG = 24, SEG_STEP = 12, SEG_H = 10, METER_W = 36, METER_BASE = 302;
@@ -92,6 +90,10 @@ struct Rec {
 };
 
 Rec recs[2] = { {"AM", AM_URL, 6, 226}, {"FM", FM_URL, 198, 254} };
+
+float batV = -1;                              // 배터리 전압 (-1: 연결 안 됨)
+// 주의: Arduino IDE는 첫 함수 앞에 함수 선언을 자동으로 넣으므로, 모든 함수는 struct Rec 아래에 둔다
+bool batIcon() { return BAT_ENABLE && batV >= 0; }
 
 int  lastSecShown = -1, lastMinShown = -1, airShown = -1;
 unsigned long lastCheck = 0, lastStep[2] = {0, 0}, lastTick = 0, lastBlink = 0;
