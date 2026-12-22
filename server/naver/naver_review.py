@@ -12,6 +12,7 @@ import getpass
 import glob
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -228,6 +230,77 @@ def user_op(me, req):
     return 200, {"ok": True, "password": pw, "users": user_list()}
 
 
+# ------------------------------------------------------------ 홈페이지 확인: 영상과 사진이 있는지, "입력" 시각
+HOSTS = {"kjmbc.co.kr", "www.kjmbc.co.kr"}      # 여기 적은 홈페이지의 기사만 읽는다
+PAGE_LOCK = threading.Lock()                   # 한 번에 하나씩, 천천히 읽는다
+MISS = {}                                      # 못 읽은 기사는 1분 동안 다시 읽지 않는다
+
+
+def at_home(url):
+    return bool(re.fullmatch(r"https?://([a-z0-9.-]+)/NewsArticle/\d+/?", url)) and url.split("/")[2] in HOSTS
+
+
+class SameHome(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not at_home(newurl):
+            raise OSError("다른 주소로 넘어감")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "naver-review/1.0 (article check)"})
+    with urllib.request.build_opener(SameHome).open(req, timeout=12) as r:
+        return r.read(3_000_000).decode("utf-8", "replace")
+
+
+def read_page(url, page):
+    """기사 HTML에서 {u 주소, v 영상 수, n 본문 사진 수, t 입력 시각, r 기자}. 모양이 달라 못 읽으면 None"""
+    k = page.find('class="news-article-body"')
+    t = re.search(r'class="input_dt">\s*입력\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', page)
+    if k < 0 or not t:
+        return None
+    body = re.split(r'class="(?:daum-banner|tag)"', page[k:])[0]
+    r = re.search(r'class="reporter">\s*([^<]*?)\s*(?:기자)?\s*<', page)
+    return {"u": url, "v": len(re.findall(r"<(?:iframe|video|embed|object)\b", body, re.I)), "n": len(re.findall(r"<img\b", body, re.I)),
+            "t": t[1], "r": html.unescape(r[1])[:60] if r else ""}
+
+
+def page_of(req):
+    i = str(req.get("id") or "")
+    c = connect()
+    try:
+        a = c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
+        url = str(json.loads(a[0]).get("url", "")).strip() if a and a[0] else ""
+        if not at_home(url):
+            return 400, {"error": "홈페이지 기사 주소가 아닙니다."}
+        with PAGE_LOCK:
+            old = c.execute("SELECT data FROM page WHERE id=?", (i,)).fetchone()
+            old = json.loads(old[0]) if old else None
+            if old and old["u"] == url and (not req.get("again") or time.time() - old.get("at", 0) < 10):
+                return 200, {"d": old}
+            if time.time() - MISS.get(url, 0) < 60 and not req.get("again"):
+                return 502, {"error": "홈페이지를 읽지 못했습니다."}
+            try:
+                d = read_page(url, download(url))
+            except (OSError, ValueError) as exc:
+                print("홈페이지 읽기:", i, exc, flush=True)
+                d = None
+            time.sleep(0.3)
+            if not d:
+                MISS[url] = time.time()
+                return 502, {"error": "홈페이지를 읽지 못했습니다."}
+        d["at"] = int(time.time())
+        with LOCK:
+            c.execute("BEGIN IMMEDIATE")
+            rev = c.execute("SELECT n FROM seq").fetchone()[0] + 1
+            c.execute("INSERT INTO page VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET ver=excluded.ver,data=excluded.data", (i, rev, json.dumps(d, ensure_ascii=False)))
+            c.execute("UPDATE seq SET n=?", (rev,))
+            c.commit()
+        return 200, {"d": d}
+    finally:
+        c.close()
+
+
 # ------------------------------------------------------------ 사이트 초기화 (사이트 관리자만)
 def epoch(c):
     """초기화할 때마다 바뀌는 값. 초기화 전부터 열려 있던 화면이 지운 기사를 다시 올리지 못하게 한다"""
@@ -284,7 +357,7 @@ def reset_site(me, req):
                             c.execute(f"DELETE FROM main.{t}")
                         c.execute(f"INSERT INTO main.{t} SELECT * FROM old.{t} ORDER BY rowid")
                 else:
-                    for t in ("art", "ev", "hist", "meta", "acct"):
+                    for t in ("art", "ev", "hist", "meta", "acct", "page"):
                         c.execute(f"DELETE FROM {t}")
                 c.execute("INSERT INTO info VALUES('epoch',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (secrets.token_hex(6),))
                 c.execute("UPDATE seq SET n=?", (rev,))
@@ -371,6 +444,7 @@ def init_db():
       CREATE INDEX IF NOT EXISTS hist_id ON hist(id, at);
       CREATE TABLE IF NOT EXISTS ev(id TEXT, who TEXT, ver INT NOT NULL, data TEXT, PRIMARY KEY(id, who));
       CREATE TABLE IF NOT EXISTS acct(at INT, who TEXT, name TEXT, text TEXT);
+      CREATE TABLE IF NOT EXISTS page(id TEXT PRIMARY KEY, ver INT NOT NULL, data TEXT);
       CREATE TABLE IF NOT EXISTS info(k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS seq(n INT);""")
     if not c.execute("SELECT 1 FROM seq").fetchone():
@@ -394,7 +468,8 @@ def state(since, me):
         meta = {k: json.loads(v) for k, v in c.execute("SELECT k,v FROM meta WHERE ver>?", (since,))}
         # 다른 창에서 내 평가를 저장했으면, 가려져 있던 그 기사의 다른 평가도 함께 보낸다
         evals = evals_for(c, me, "WHERE ver>? OR id IN (SELECT id FROM ev WHERE who=? AND ver>?)", (since, me["name"], since))
-        return {"rev": rev, "e": epoch(c), "arts": arts, "meta": meta, "evals": evals}
+        pages = [{"id": i, "d": json.loads(d)} for i, d in c.execute("SELECT id,data FROM page WHERE ver>?", (since,))]
+        return {"rev": rev, "e": epoch(c), "arts": arts, "meta": meta, "evals": evals, "pages": pages}
     finally:
         c.close()
 
@@ -679,6 +754,8 @@ class H(BaseHTTPRequestHandler):
                 return self.out(*r)
             if self.path == "/api/users":
                 return self.out(*user_op(me, req))
+            if self.path == "/api/page":
+                return self.out(*page_of(req))
             if self.path == "/api/eval":
                 if "deep" not in me["roles"]:
                     raise Denied
