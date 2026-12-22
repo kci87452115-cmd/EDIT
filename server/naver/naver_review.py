@@ -416,7 +416,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "cr", "hb", "ht", "xb") and a.get(k) != b.get(k)
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "cr", "src", "hb", "ht", "xb") and a.get(k) != b.get(k)
                                                 and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
@@ -552,7 +552,7 @@ def allowed(c, me, i, was, old, data):
     """이 사람이 이 기사를 이렇게 바꿔도 되는가. was 지금 판(없으면 None), old 지금 판 또는 지우기 직전 판"""
     roles = set(me["roles"])
     if "admin" not in roles:                   # 있는 기사만, 원본·담당·최종 선정은 그대로
-        if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as") \
+        if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as") or data.get("src") != was.get("src") \
                 or bool(data.get("deep")) != bool(was.get("deep")):
             return False
         if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
@@ -604,7 +604,7 @@ def store(req, me):
                     no += 1
                     continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
-                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb", "cr")):
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb", "cr", "src")):
                         data["who"] = me["name"]
                     elif old:
                         data["who"] = old.get("who", "")
