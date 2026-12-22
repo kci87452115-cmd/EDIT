@@ -23,7 +23,7 @@ if ! systemctl is-active -q naver-review && ss -ltnH 'sport = :8091' | grep -q .
     echo "8091 포트를 다른 프로그램이 쓰고 있어 멈춥니다."; exit 1
 fi
 
-echo "== 1. 관리자 (검수자는 나중에 웹의 관리 메뉴에서 추가)"
+echo "== 1. 사이트 관리자 (나머지 계정은 나중에 웹의 관리 메뉴에서 추가)"
 mkdir -p "$HOME/naver-review" && chmod 700 "$HOME/naver-review"
 grep -q '"users"' "$HOME/naver-review/auth.json" 2>/dev/null || python3 "$HERE/naver_review.py" admin
 

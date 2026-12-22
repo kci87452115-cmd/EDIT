@@ -2,7 +2,7 @@
 """네이버 입점 검수실 — 녹음 PC에서 도는 작은 웹 서버 (파이썬 기본 기능만 사용)
 
   python3 naver_review.py            서버 실행 (127.0.0.1:8091, nginx 가 /naver/ 로 연결)
-  python3 naver_review.py admin      관리자 만들기 / 관리자 비밀번호 다시 정하기 (검수자는 관리자가 웹에서 추가)
+  python3 naver_review.py admin [이름]   사이트 관리자 만들기 / 비밀번호 다시 정하기 (나머지는 웹에서 추가)
 
 자료: ~/naver-review/review.db   매일 사본: ~/naver-review/backup/ (최근 14개)
 기사마다 판 번호를 두어, 두 사람이 같은 기사를 고치면 먼저 저장한 쪽을 덮어쓰지 않는다.
@@ -36,8 +36,10 @@ FAILS = {}
 
 # ------------------------------------------------------------ 계정
 # auth.json = {"secret", "users": {이름: {role, salt, hash, on, ver, tmp, last}}}
+# role: site 사이트 관리자(계정만, 기사는 보기만) · admin 프로젝트 관리자(기사·설정·제출, 검수자 계정) · review 검수자
 # 예전 설치는 {"secret", "salt", "hash"} 공용 비밀번호 하나. 관리자를 만들면 그때부터 계정 방식으로 바뀐다.
 NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
+CAN = {"site": ("site", "admin", "review"), "admin": ("review",)}      # 누가 어떤 계정을 다룰 수 있나
 ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
 AUTH_LOCK = threading.RLock()
 
@@ -53,7 +55,11 @@ def new_pw(pw):
 
 def auth():
     with open(AUTH, encoding="utf-8") as f:
-        return json.load(f)
+        d = json.load(f)
+    us = d.get("users")
+    if us and not any(u["role"] == "site" for u in us.values()):      # 권한을 나누기 전에 만든 첫 관리자
+        next((u for u in us.values() if u["role"] == "admin"), next(iter(us.values())))["role"] = "site"
+    return d
 
 
 def write_auth(d):
@@ -73,26 +79,43 @@ def make_admin(name, pw):
         first = "users" not in d
         d = {"secret": secrets.token_hex(32) if first or "secret" not in d else d["secret"], "users": d.get("users", {})}
         old = d["users"].get(name, {})
-        d["users"][name] = {"role": "admin", "on": True, "ver": old.get("ver", 0) + 1, "tmp": False, "last": old.get("last", 0), **new_pw(pw)}
+        d["users"][name] = {"role": "site", "on": True, "ver": old.get("ver", 0) + 1, "tmp": False, "last": old.get("last", 0), **new_pw(pw)}
         write_auth(d)
 
 
-def ask_admin():
+def ask(prompt, secret=False):
+    """터미널에서 한 줄 받기. 한글을 지우다 글자 조각이 남아도 멈추지 않고 다시 묻는다"""
     while True:
-        name = input("관리자 이름: ").strip()
-        if NAME.fullmatch(name):
-            break
-        print("한글, 영문, 숫자로 20자까지 적어 주세요.")
+        try:
+            return getpass.getpass(prompt) if secret else input(prompt).strip()
+        except UnicodeDecodeError:
+            print("글자가 깨졌습니다. 다시 적어 주세요.")
+
+
+def ask_admin(name=""):
+    try:                                       # 지우기(Backspace)가 한글 한 글자씩 지우게
+        import termios
+        st = termios.tcgetattr(0)
+        st[0] |= getattr(termios, "IUTF8", 0o40000)
+        termios.tcsetattr(0, termios.TCSANOW, st)
+        import readline  # noqa: F401
+    except (ImportError, OSError, termios.error):
+        pass
+    name = name.strip()
+    while not NAME.fullmatch(name):
+        if name:
+            print("한글, 영문, 숫자로 20자까지 적어 주세요. (ㄱ, ㅏ처럼 낱자만 남은 글자는 안 됩니다)")
+        name = ask("사이트 관리자 이름: ")
     while True:
-        a = getpass.getpass("관리자 비밀번호 (8자 이상): ")
+        a = ask(f"'{name}' 비밀번호 (8자 이상, 화면에 안 보임): ", True)
         if len(a) < 8:
             print("8자 이상으로 정해 주세요.")
-        elif a != getpass.getpass("한 번 더: "):
+        elif a != ask("한 번 더: ", True):
             print("두 번 넣은 값이 다릅니다.")
         else:
             break
     make_admin(name, a)
-    print(f"관리자 '{name}'을(를) 만들었습니다. 검수자는 웹의 '관리' 메뉴에서 추가하세요.")
+    print(f"사이트 관리자 '{name}' 계정을 만들었습니다. 프로젝트 관리자와 검수자는 웹의 '관리' 메뉴에서 추가하세요.")
 
 
 def token(d, name, exp):
@@ -102,7 +125,7 @@ def token(d, name, exp):
 
 
 def session(cookie):
-    """로그인한 사람 {"name", "role", "tmp"} 또는 None. role: admin 관리자, review 검수자, shared 예전 공용 비밀번호"""
+    """로그인한 사람 {"name", "role", "tmp"} 또는 None. role: site, admin, review 또는 shared(예전 공용 비밀번호)"""
     m = re.search(r"(?:^|;\s*)nrv=([A-Za-z0-9_-]{4,400})\.([0-9a-f]{64})(?:;|$)", cookie or "")
     if not m:
         return None
@@ -133,11 +156,13 @@ def people():
 
 
 def user_op(me, req):
-    """관리자만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
+    """사이트 관리자는 모든 계정, 프로젝트 관리자는 검수자 계정만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
     op, name = req.get("op"), str(req.get("name") or "").strip()
     with AUTH_LOCK:
         d = auth()
-        us = d["users"]
+        us, may, role = d["users"], CAN[me["role"]], req.get("role")
+        if op in ("add", "role") and role not in may or op != "add" and name in us and us[name]["role"] not in may:
+            return 403, {"error": "이 계정은 사이트 관리자만 다룰 수 있습니다."}
         if op == "add":
             if not NAME.fullmatch(name):
                 return 400, {"error": "이름은 한글, 영문, 숫자로 20자까지 적어 주세요."}
@@ -145,19 +170,19 @@ def user_op(me, req):
                 return 400, {"error": "같은 이름이 이미 있습니다. 동명이인이면 이름 뒤에 부서를 붙여 주세요."}
             if len(us) >= 100:
                 return 400, {"error": "계정은 100개까지 만들 수 있습니다."}
-            us[name] = {"role": "admin" if req.get("role") == "admin" else "review", "on": True, "ver": 1, "tmp": True, "last": 0}
+            us[name] = {"role": role, "on": True, "ver": 1, "tmp": True, "last": 0}
         elif name not in us:
             return 404, {"error": "없는 이름입니다."}
         u, pw = us[name], None
         if op in ("off", "role") and name == me["name"]:
-            return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 관리자에게 부탁하세요."}
+            return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 사이트 관리자에게 부탁하세요."}
         if op in ("add", "reset"):
             pw = "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
             u.update(new_pw(pw), tmp=True)
         elif op in ("off", "on"):
             u["on"] = op == "on"
         elif op == "role":
-            u["role"] = "admin" if u["role"] == "review" else "review"
+            u["role"] = role
         else:
             return 400, {"error": "잘못된 요청"}
         if op != "add":
@@ -240,6 +265,8 @@ def store(req, me):
     review = me["role"] == "review"            # 검수자는 이미 있는 기사만 고칠 수 있다
     if not isinstance(arts, list) or not isinstance(meta, dict):
         raise ValueError("형식 오류")
+    if me["role"] == "site":                   # 사이트 관리자는 기사를 보기만 한다
+        raise Denied
     if review and (len(arts) > 50 or any(str(k).startswith("set.") for k in meta)):
         raise Denied
     now, ok, bad = int(time.time()), [], []
@@ -348,7 +375,7 @@ class H(BaseHTTPRequestHandler):
             return self.out(200, {"app": "naver-review", "mode": mode(), "me": me, "people": people(), **state(int(m[1]) if m else 0)})
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
-            if not me or me["tmp"] or me["role"] != "admin":
+            if not me or me["tmp"] or me["role"] not in CAN:
                 return self.out(403, {"error": "관리자만 볼 수 있습니다."})
             return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history()})
         self.out(404, {"error": "없는 주소"})
@@ -365,7 +392,7 @@ class H(BaseHTTPRequestHandler):
         if self.path not in ("/api/login", "/api/logout") and (not me or me["tmp"] and self.path != "/api/password"):
             self.close_connection = True
             return self.out(401, {"error": "로그인"})
-        if self.path == "/api/users" and me["role"] != "admin":
+        if self.path == "/api/users" and me["role"] not in CAN:
             self.close_connection = True
             return self.out(403, {"error": "관리자만 할 수 있습니다."})
         if self.path != "/api/save" and n > 4096:
@@ -384,7 +411,7 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/logout":
                 return self.out(200, {"ok": True}, extra=[("Set-Cookie", "nrv=; Path=/naver/; Max-Age=0; HttpOnly; SameSite=Strict")])
         except Denied:
-            return self.out(403, {"error": "검수자는 할 수 없는 일입니다. 관리자에게 부탁하세요."})
+            return self.out(403, {"error": "이 계정으로는 할 수 없는 일입니다. 프로젝트 관리자에게 부탁하세요."})
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.out(400, {"error": "잘못된 요청"})
         except (OSError, sqlite3.Error) as exc:
@@ -451,8 +478,11 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["admin"], ["password"]):
-        ask_admin()
+    if sys.argv[1:2] in (["admin"], ["password"]):
+        try:
+            ask_admin(" ".join(sys.argv[2:]))
+        except (KeyboardInterrupt, EOFError):
+            sys.exit("\n그만두었습니다. 바뀐 것은 없습니다.")
         sys.exit()
     if not os.path.exists(AUTH):
         sys.exit("관리자가 없습니다: python3 naver_review.py admin")
