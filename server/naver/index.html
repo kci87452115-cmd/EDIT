@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>네이버 입점 검수실</title>
+<meta name="claude:search" content="네이버 뉴스 콘텐츠제휴 신청에 낼 기사 목록을 검수하는 업무용 웹 도구 초안. 엑셀을 불러와 양식 오류를 자동으로 찾고, 여러 사람이 나눠 승인한 뒤 제출용 엑셀로 저장한다. 월별 기준 점검, 심층보도 선정, 정량 점수 계산기, 일정과 서류 점검표가 있다. 흰 바탕에 빨간 교정 펜 색을 쓴다.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17100f);--ink:light-dark(#1b1413,#f6ecea);--mute:light-dark(#6a5b58,#b9a5a1);--line:light-dark(#dfd3d0,#46322f);--red:light-dark(#c8102e,#ff6b7d);--wash:light-dark(#fdecec,#351a1c);--band:#b30d28;--ok:light-dark(#1b1413,#f6ecea);--okt:light-dark(#fff,#17100f);--field:light-dark(#fff,#211716)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'IBM Plex Sans KR','Malgun Gothic',sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+.w{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+h1{font-size:clamp(30px,4.4vw,44px);line-height:1.1;margin:0}h2{font-size:26px;line-height:1.25;margin:0 0 8px}h3{font-size:18px;margin:28px 0 8px}p{margin:0 0 12px;max-width:68ch}
+.s{font-size:14px;color:var(--mute)}b,strong{font-weight:700}
+button,.btn{font:500 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--ink);background:none;color:var(--ink);border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button.p{background:var(--ok);color:var(--okt)}button:disabled{opacity:.4;cursor:not-allowed}button:hover:not(:disabled),.btn:hover{border-color:var(--red)}
+input,select,textarea{font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:8px 10px;min-height:44px;width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#c8102e;flex:none;margin:0}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}label{font-size:14px;color:var(--mute);display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--mute);font-weight:500}
+.bad{color:var(--red);font-weight:700}[hidden]{display:none!important}.scroll{overflow-x:auto}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8em}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mute);font-size:14px}}
+</style></head><body>
+
+<style>
+header{background:var(--band);color:#fff;padding-block:26px 22px}
+header .w{display:grid;grid-template-columns:1fr auto;gap:16px 32px;align-items:end}
+header p{margin:8px 0 0;font-size:16px}.dd{text-align:right;line-height:1.1}.dd b{font-size:clamp(34px,5vw,54px);display:block}
+.bar{grid-column:1/-1;height:12px;background:#ffffff40;display:flex}.bar i{background:#fff}.bar i+i{background:#ffb3bd}
+nav{border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}nav .w{display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;padding:12px 14px;color:var(--ink);text-decoration:none;border-bottom:4px solid transparent}nav a[aria-current]{font-weight:700;border-color:var(--red)}
+main{padding-block:24px 64px}#toast{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:640px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:4px;z-index:9;font-size:15px}
+</style>
+<header><div class="w"><div><h1>네이버 입점 검수실</h1><p id="sum">기사 목록을 고치고, 나눠 검수하고, 제출 파일로 만듭니다.</p><p id="sv" style="font-size:14px" hidden></p></div>
+<div class="dd"><b id="dday">D-</b><span id="ddl">접수 마감 1월 29일</span></div><div class="bar" id="bar" role="img" aria-label="검수 진행률"></div></div></header>
+<nav aria-label="화면"><div class="w" id="nav"><a href="#review">기사 검수</a><a href="#months">월별 점검</a><a href="#deep">심층보도</a><a href="#score">점수 계산</a><a href="#plan">일정과 서류</a><a href="#setup">설정</a></div></nav>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<style>#gate{max-width:420px;margin:32px auto}#gate label{margin:14px 0 4px}#gate button{margin-top:16px;width:100%}</style>
+<main class="w"><form id="gate" hidden><h2>검수실에 들어가기</h2><p>이름은 승인과 수정 기록에 남습니다.</p><label for="g-n">내 이름</label><input id="g-n" autocomplete="name" required maxlength="20"><div id="g-pw"><label for="g-p">검수실 비밀번호</label><input id="g-p" type="password" autocomplete="current-password"></div><p class="bad" id="g-e" role="alert"></p><button class="p">들어가기</button></form><div id="app">
+
+<style>
+.tools{margin-bottom:14px}.tools .btn{position:relative}.tools input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.demo{background:var(--wash);padding:10px 14px;margin:0 0 14px;max-width:none;font-size:15px}
+.desk{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;align-items:start}
+.filt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.filt input{grid-column:1/-1}
+#list{border-top:2px solid var(--ink);max-height:74vh;overflow:auto}
+#list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 8px;line-height:1.4}
+#list button[aria-current]{background:var(--wash)}#list small{display:block;font-size:13px;color:var(--mute)}#list small b{color:var(--red)}
+.ed{border-top:2px solid var(--ink);padding-top:14px}.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.meta .d{grid-column:span 2}
+#f-title{font-size:20px;font-weight:700}#f-body{min-height:260px;line-height:1.75;resize:vertical}
+.iss{list-style:none;padding:0;margin:0 0 14px}.iss li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 12px;background:var(--wash);margin-bottom:4px;min-height:44px}.iss li.q{background:none;border:1px solid var(--line)}
+#diff{border:1px solid var(--line);padding:12px;line-height:1.8;max-height:300px;overflow:auto;white-space:pre-wrap}del{color:var(--red);text-decoration-thickness:2px}ins{background:var(--wash);text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:4px}
+.act{position:sticky;bottom:0;background:var(--bg);padding-block:12px;border-top:1px solid var(--line);margin-top:14px}
+@media(max-width:800px){.desk{grid-template-columns:minmax(0,1fr)}#list{max-height:280px}.meta{grid-template-columns:1fr 1fr}}
+</style>
+<section id="v-review"><h2 class="vh">기사 검수</h2>
+<div class="row tools"><span class="btn">기사 엑셀 불러오기<input type="file" id="x-in" multiple accept=".xlsx,.xls,.csv" aria-label="기사 엑셀 불러오기"></span><button id="b-fix">확실한 오류 한꺼번에 고치기</button><button id="b-undo" disabled>되돌리기</button><button id="b-res">내 검수 결과 저장</button><span class="btn">검수 결과 합치기<input type="file" id="r-in" multiple accept=".json" aria-label="검수 결과 합치기"></span></div>
+<p class="demo" id="demo">지금 보이는 기사와 기자명은 모두 만든 예시입니다. 엑셀을 불러오면 예시는 지워집니다.</p>
+<div class="desk"><div><div class="filt"><input id="q" type="search" placeholder="제목, 기자, 번호 찾기" aria-label="기사 찾기"><select id="f-st" aria-label="상태"><option value="">모든 상태</option><option value="err">고칠 것 있음</option><option value="wait">검수 전</option><option value="hold">보류</option><option value="ok">승인</option></select><select id="f-as" aria-label="담당"><option value="">모든 담당</option></select></div><p class="s" id="cnt"></p><div id="list"></div></div>
+<div class="ed" id="ed"></div></div></section>
+
+<section id="v-months" hidden><h2>월별로 기준을 채웠는지 봅니다</h2><p>기준은 카테고리 4개로 신청하는 방송사를 가정한 값입니다. 부족하더라도 기사를 빼거나 작성자를 바꿔 맞추지 마세요. 허위사실이 있으면 신청이 무효가 됩니다.</p><p class="demo" id="demo2">예시 기사 몇 건만 들어 있어 대부분 부족으로 나옵니다.</p><div id="mon"></div><h3>제출 파일 저장</h3><p class="s">그달 기사가 모두 승인되고 고칠 것이 없어야 제출본으로 저장됩니다. 그전에는 파일 이름에 임시가 붙습니다. 열 순서는 임시이며, 네이버 공지의 양식이 나오면 맞춰야 합니다.</p><div class="row" id="exp"></div><h3>기자별 월평균 건수</h3><p class="s">기존 CP사 1인당 월평균의 2배를 넘으면 감점됩니다. 그 평균은 아직 확인하지 못했으므로, 알게 되면 설정에 넣으세요. 명단에 없는 작성자는 한 사람으로 합산합니다. 공동 작성 기사는 기자마다 1건으로 셉니다.</p><div id="rep"></div></section>
+
+<style>.crit{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px}.crit label{display:flex;gap:6px;align-items:center;color:var(--ink);min-height:32px}.dp{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.big{font-size:44px;font-weight:700;line-height:1}</style>
+<section id="v-deep" hidden><h2>심층보도로 낼 기사를 고릅니다</h2><p>정성평가 50점 가운데 10점은 여기서 고른 기사만 보고 매깁니다. 문장이 많은 기사부터 보여 주지만, 좋은 기사인지는 사람이 판단해야 합니다.</p><div id="dsum"></div><div id="dlist"></div></section>
+
+<style>.sc{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px}.sc td select,.sc td input{width:88px}.res{background:var(--wash);padding:20px;align-self:start;position:sticky;top:70px}.res .big{font-size:64px}.gauge{height:18px;background:var(--bg);position:relative;margin:14px 0 26px}.gauge i{display:block;height:100%;background:var(--red)}.gauge u{position:absolute;left:80%;top:-4px;bottom:-4px;border-left:3px solid var(--ink)}.gauge span{position:absolute;left:80%;top:22px;transform:translateX(-50%);font-size:13px;white-space:nowrap}@media(max-width:800px){.sc{grid-template-columns:minmax(0,1fr)}.res{position:static;order:-1}}</style>
+<section id="v-score" hidden><h2>자체 기사 비율이 통과를 가릅니다</h2><p>자체 기사 비율 초과(B)를 뺀 나머지가 만점이어도 35점입니다. 처음 값은 가정이며 실제 점수가 아닙니다.</p><div class="sc"><table><thead><tr><th>항목</th><th>예상 점수</th></tr></thead><tbody id="stb"></tbody></table><div class="res" id="sres"></div></div></section>
+
+<style>.tl{list-style:none;padding:0;margin:0}.tl li{display:grid;grid-template-columns:auto 84px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.tl li.x{color:var(--mute)}.tl .off b{color:var(--red)}td select{min-width:120px}</style>
+<section id="v-plan" hidden><h2>1월 22일에 먼저 내고 일주일을 남겨 둡니다</h2><p>보완 요청이 와도 마감 전까지 고칠 수 있습니다. 빨간 날짜는 네이버가 정한 일정이고, 나머지는 TF에서 확정할 제안입니다.</p><ul class="tl" id="tl"></ul><h3>제출 서류</h3><table class="stack"><thead><tr><th>서류</th><th>할 일</th><th>진행</th></tr></thead><tbody id="docs"></tbody></table><h3>제출 전 점검표</h3><ul class="tl" id="chk"></ul></section>
+
+<style>.set{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.set textarea{min-height:130px}@media(max-width:700px){.set{grid-template-columns:minmax(0,1fr)}}</style>
+<section id="v-setup" hidden><h2>설정</h2><div class="set">
+<div><label for="s-mon">평가 대상 3개월 (연-월, 쉼표로 구분)</label><input id="s-mon"><p class="s">12월 23일 공지에서 확인한 뒤 바꾸세요. 지금 값은 예시입니다.</p></div>
+<div><label for="s-me">지금 검수하는 사람</label><input id="s-me"><p class="s">승인과 수정 기록에 이 이름이 남습니다.</p></div>
+<div><label for="s-rev">검수자 (한 줄에 한 명)</label><textarea id="s-rev"></textarea><button id="b-as">기사를 고르게 나누기</button></div>
+<div><label for="s-ros">상시 고용 기자 명단 (이름, 이메일)</label><textarea id="s-ros"></textarea></div>
+<div><label for="s-map">카테고리 변환 (홈페이지 분류=네이버 분류)</label><textarea id="s-map" placeholder="시정=사회"></textarea><p class="s">보도본부가 정한 대로 한 줄에 하나씩 넣으면 한꺼번에 고칠 때 적용됩니다.</p></div>
+<div><label for="s-avg">기존 CP사 1인당 월평균 건수</label><input id="s-avg" type="number" min="0" step="0.1"><label for="s-deep" style="margin-top:12px">심층보도 제출 건수</label><input id="s-deep" type="number" min="1"><p class="s">방송사, 카테고리 4개 기준은 17건으로 보입니다. 공지에서 다시 확인하세요.</p></div></div>
+<h3>빈칸 한꺼번에 채우기</h3><p>CMS 자료에 열이 통째로 없을 때 씁니다. 비어 있는 칸만 채우므로, 값이 다른 기사는 나중에 하나씩 고치세요.</p><div class="row"><select id="s-fk" aria-label="채울 항목" style="width:auto"><option value="staff">상시 고용</option><option value="group">통합 바이라인</option><option value="vid">영상 기사</option><option value="pho">사진 기사</option></select><select id="s-fv" aria-label="채울 값" style="width:auto"><option>N</option><option>Y</option></select><button id="b-fill">빈칸 채우기</button></div><h3>자료 보관</h3><p id="keep">작업 내용은 지금 쓰는 브라우저에만 저장됩니다. 다른 사람 화면에는 보이지 않으니, 검수 결과 파일로 주고받아 합치세요. 브라우저 기록을 지우면 사라지므로 매일 결과를 저장해 두세요.</p><button id="b-reset">기사를 모두 비우고 예시로 되돌리기</button></section>
+</div></main>
+<script src="xlsx.full.min.js"></script>
+<script>{
+const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),J=o=>JSON.parse(JSON.stringify(o));
+const CATS=['정치','경제','사회','생활/문화'],F={id:'기사 번호',url:'주소',title:'제목',body:'본문',time:'최초 공개 시각',cat:'카테고리',names:'기자명',emails:'이메일',staff:'상시 고용',group:'통합 바이라인',vid:'영상 기사',pho:'사진 기사'},KEYS=Object.keys(F);
+const ALIAS={id:['기사번호','번호','no','id','기사id'],url:['주소','url','기사url','링크'],title:['제목','기사제목'],body:['본문','기사본문','내용'],time:['최초공개시각','작성시각','작성시간','공개시각','등록일시','작성일시','작성일'],cat:['카테고리','분류','섹션'],names:['기자명','기자','작성자','바이라인'],emails:['이메일','기자이메일','메일'],staff:['상시고용','상시고용여부'],group:['통합바이라인','통합바이라인여부'],vid:['영상기사','영상','영상유무','영상여부','영상삽입여부'],pho:['사진기사','사진기사여부']};
+const CRIT=['새로운 사실','논리와 완성도','배경과 맥락','당사자 반론','문제 해결 기여'];
+const SC=[['A','자체 기사 기본 비율',5,[0,5],'3개월 모두 50%를 넘어야 함',1],['B','자체 기사 비율 초과',15,[0,1,3,6,9,12,15],'방송사 가운데 순위로 배점. 상위 40% 이내면 6점',0],['C','월 최소 기사 생산량',5,[0,1,2,3,4,5],'카테고리 4개면 영상 기사 월 120건',1],['D','심층보도 제출 건수',4,[0,1,2,3,4],'카테고리마다 1건 이상 포함',1],['E','기자 1인당 생산량',8,[0,1,2,3,4,5,6,7,8],'통합 바이라인은 1건만 있어도 4점 감점',1],['F','법원 판결',5,[0,1,5],'최근 2년 판결 1건마다 4점 감점',0],['G','언론윤리강령',2,[0,1,2],'실제 심의 활동 증빙 1점은 불확실',0],['H','기본 운영 요건',2,[0,1,2],'개인정보처리방침 등 화면 증빙',0],['I','이용자위원회, 불만 처리',2,[0,1,2],'2년 이상 운영한 증빙 필요',0],['J','정정·반론보도 영역',2,[0,1,2],'별도 영역과 기사 안 표기',0]];
+const PLAN=[['2026-12-23','대상 3개월 공지 확인',1],['2026-12-24','부서별 자료 요청',0],['2026-12-28','접수 시작',1],['2026-12-31','윤리위원회, 시청자위원회 기록 받기',0],['2027-01-05','CMS에서 전체 기사 받기',0],['2027-01-08','기자 명단과 홈페이지 수정 마치기',0],['2027-01-15','심층보도 선정',0],['2027-01-20','제출 전 점검',0],['2027-01-22','먼저 제출',0],['2027-01-29','접수 마감',1]];
+const DOCS=[['방송국 허가증','유효 기간 확인'],['사업자등록증','최신본인지 확인'],['전체 기사 3개월분','새 대상 월로 다시 추출'],['심층보도 목록','새 대상 월에서 다시 선정'],['상시 고용 기자 명단','대상 월 근무자로 다시 작성'],['4대보험 가입자 명부','새로 발급하고 생년월일 가리기'],['언론윤리강령 증빙','최근 심의 기록과 제정 이력'],['기본 운영 요건 증빙','필수 안내 화면 캡처'],['이용자위원회 증빙','2년 이상 운영한 기록'],['정정·반론보도 증빙','페이지 주소와 캡처 준비'],['확인서','공지된 양식으로 작성'],['법원 판결 자료','최근 2년 안에 있는지 확인'],['매체소개서','필요 여부 확인, 기사 파일과 숫자 맞추기']];
+const CHK=['대상 3개월이 공지와 같음','월별 파일 3개에 대상 월 밖 기사가 없음','열 순서와 시트가 공지 양식과 같음','심층보도가 모두 전체 기사 목록에 있음','매체소개서와 기사 파일의 숫자가 같음','증빙의 홈페이지 주소가 모두 열림','명부에서 불필요한 개인정보를 가림','제출한 파일 전체를 따로 보관함'];
+
+const mk=o=>{const a={id:'',staff:'Y',group:'N',vid:'N',pho:'N',names:'',emails:'',url:'',title:'',body:'',time:'',cat:'',...o};a.orig=Object.fromEntries(KEYS.map(k=>[k,a[k]]));return{...a,st:'wait',memo:'',who:'',at:0,as:'',deep:false,crit:[],log:[]}};
+const h='김하늘',b='이바다',s='박소리',M=n=>({[h]:'sky',[b]:'sea',[s]:'sori'}[n]+'@example.com');
+const sample=()=>{const L=[
+['900101','2026-04-03 08:10:00',h,'사회','등굣길 어린이보호구역 신호등 다시 점검',' 등굣길 어린이보호구역의 신호등이 자주 꺼져 학부모들이 불안을 호소하고 있습니다. 구청은 이번 주 안에 전체 신호등을 점검하겠다고 밝혔습니다.\n학부모 ㄱ 씨는 "아이가 혼자 건널 때마다 마음을 졸인다"고 말했습니다.\nMBC뉴스 김하늘입니다. ',{vid:'Y'}],
+['900102','2026-04-09 18:30:00',b,'농정','봄 가뭄에 저수지 물 부족','저수지 물이 예년보다 적어 모내기를 앞둔 농민들의 걱정이 큽니다.\n농민들은 관정을 더 파 달라고 요구했습니다.',{vid:'Y'}],
+['900103','2026-04-15 07:00:00',s,'생활/문화','골목 책방이 만든 작은 축제','골목 책방 다섯 곳이 함께 책 축제를 열었습니다.\n주민들은 직접 쓴 글을 낭독했습니다.\n축제는 주말까지 이어집니다.',{pho:'Y',body2:1}],
+['900104','2026-04-21 19:55:00',h+', '+b,'사회','빈집 천 채, 관리는 왜 멈췄나',Array.from({length:4},(_,i)=>['빈집이 늘어난 골목을 취재진이 한 달 동안 살펴봤습니다.','집주인은 "철거 비용이 부담스럽다"고 말했습니다.','구청 담당자는 "예산이 모자라 순서를 정해 처리한다"고 해명했습니다.','전문가는 "소유자를 찾는 절차부터 줄여야 한다"고 지적했습니다.','이웃 도시는 빈집을 공공 임대로 바꿨습니다.'][i]).join('\n')+'\n이웃 도시는 빈집을 공공 임대로 바꿨습니다.\n사업 첫해에는 신청이 적었습니다.\n시는 집주인을 직접 찾아가 설득했습니다.\n이듬해부터 신청이 늘었습니다.\n취재진은 두 도시의 절차를 비교했습니다.\n우리 지역은 소유자 확인에만 여섯 달이 걸렸습니다.\n담당 인력은 두 명뿐이었습니다.\n주민들은 여름마다 악취를 호소합니다.\n주민 대표는 "신고해도 답이 늦다"고 말했습니다.\n시의회는 조례를 고치겠다고 밝혔습니다.\n개정안은 다음 회기에 다뤄집니다.',{vid:'Y',deep:1}],
+['900201','2026-07-02 08:05:00',s,'경제','전통시장 냉방비 지원 시작','시장 상인들이 냉방비를 지원받게 됐습니다.\n신청은 이달 말까지입니다.',{group:''}],
+['900202','2026-07-02 12:10:00',s,'경제','전통시장, 냉방비 지원 받는다','시장 상인들이 냉방비를 지원받게 됐습니다.\n신청은 이달 말까지입니다.',{}],
+['900203','2026-07-11 20:00:00',b,'정치','시의회, 폭염 대책 조례 논의','◀ 앵커 ▶\n시의회가 폭염 대책 조례를 논의했습니다.\n◀ 리포트 ▶\n의원들은 쉼터 운영 시간을 늘리는 데 뜻을 모았습니다.\n엠비씨뉴스 이바다입니다.',{}],
+['900204','2026-07-19 08:20:00',h,'사회','폭염 쉼터 밤에도 문 연다','폭염 쉼터가 밤 9시까지 문을 엽니다.\n이용자는 신분증 없이 들어갈 수 있습니다.',{vid:'Y',emails:'haneul@example.com'}],
+['900301','2026-09-30 21:40:00',s,'생활/문화','가을 정원 산책길 개방','가을 정원이 문을 열었습니다.\n입장료는 없습니다.',{vid:'Y'}],
+['900302','2026-10-06 08:00:00',h,'경제','청년 창업 공간 열 곳 추가','청년 창업 공간이 열 곳 더 생깁니다.\n입주 기업은 임대료를 절반만 냅니다.',{vid:'Y',st:'ok'}],
+['900303','2026-10-14 18:45:00','뉴스팀','사회','심야버스 두 개 노선 시험 운행','심야버스가 두 개 노선에서 시험 운행을 시작했습니다.\n시는 석 달 뒤 정식 운행 여부를 정합니다.',{group:'Y',emails:'news@example.com',staff:'N'}],
+['900304','2026-10-22 07:30:00',b,'정치','주민참여예산 투표 마감','주민참여예산 투표가 끝났습니다.\n결과는 다음 주에 발표됩니다.',{vid:'Y',st:'ok'}]];
+return L.map(([id,time,n,cat,title,body,x])=>{const{st,deep,body2,...r}=x;if(body2)body+='\n책방 주인은 "동네 사람이 다시 모이는 계기가 됐다"고 말했습니다.\n책방들은 가을에도 같은 행사를 열 계획입니다.\n참가비는 받지 않고, 아이들을 위한 그림책 읽기 시간도 따로 마련했습니다.';
+const a=mk({id,time,cat,title,body,names:n,emails:n.split(', ').map(M).join(', '),url:'https://example.com/news/'+id,...r});if(st){a.st=st;a.who='검수자 1'}a.deep=!!deep;return a})};
+const init=()=>({v:1,demo:true,arts:sample(),set:{mon:'2026-04, 2026-07, 2026-10',me:'검수자 1',rev:'검수자 1\n검수자 2\n검수자 3',ros:`${h}, ${M(h)}\n${b}, ${M(b)}\n${s}, ${M(s)}`,map:'',avg:'',deep:17},score:{A:5,B:6,C:5,D:4,E:8,F:5,G:1,H:2,I:2,J:1,K:0},docs:{},chk:{},plan:{}});
+let SV=null,S=init(),cur='900101',undo=[],X={},curT='',curCh=0,mine={},shown=100,tab='review';
+
+/* 저장: 이 브라우저의 IndexedDB */
+const idb=new Promise(r=>{try{const q=indexedDB.open('cp-review',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
+let tm,warned;const save=()=>{if(SV){clearTimeout(tm);tm=setTimeout(push,900);return}clearTimeout(tm);tm=setTimeout(async()=>{const d=await idb;try{if(!d)throw 0;d.transaction('s','readwrite').objectStore('s').put(J(S),'state')}catch{if(!warned){warned=1;say('이 브라우저에는 자동 저장이 되지 않습니다. 결과 파일로 저장하세요.')}}},250)};
+const load=async()=>{const d=await idb;if(!d)return;return new Promise(r=>{const q=d.transaction('s').objectStore('s').get('state');q.onsuccess=()=>r(q.result);q.onerror=()=>r()})};
+let tt;const say=t=>{$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5500)};
+const mark=()=>{undo.push(J({arts:S.arts,demo:S.demo,set:S.set}));if(undo.length>12)undo.shift()};
+
+/* 점검 규칙 */
+const SIGN=/^[^\S\n]*(?:지금까지\s*)?(?:\S+에서\s*)?(?:MBC|엠비씨|엠비시)\s*뉴스\s*[가-힣]{2,4}\s*입니다\.?[^\S\n]*$/gim;
+const sp=t=>String(t||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean),sent=t=>t.split(/\n|(?<=[다요까]\.)\s+/).map(x=>x.trim()).filter(x=>x.length>1);
+const months=()=>sp(S.set.mon),roster=()=>new Map(S.set.ros.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(x=>x[0]).map(x=>[x[0],x[1]||''])),cmap=()=>new Map(S.set.map.split('\n').map(l=>l.split('=').map(x=>x.trim())).filter(x=>CATS.includes(x[1])));
+const trimB=t=>t.replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean).join('\n'),brk=t=>t.replace(/([다요까]\.)[ \t]+(?=\S)/g,'$1\n');
+const FIX={space:a=>{a.title=a.title.trim();a.body=trimB(a.body)},sign:a=>{a.body=trimB(a.body.replace(SIGN,''))},brk:a=>{a.body=brk(a.body)},mail:a=>{const r=roster();a.emails=sp(a.names).map((n,i)=>r.get(n)||sp(a.emails)[i]||'').join(', ')},cat:a=>{a.cat=cmap().get(a.cat)||a.cat},pho:a=>{a.pho='N'},vid:a=>{a.vid='Y'},grp:a=>{a.group='N'},staff:a=>{a.staff='Y'},phob:a=>{a.pho='N'}};
+const SAFE=['space','sign','brk','mail','cat','grp','staff','phob'];
+function check(){const R=roster(),ms=months(),cm=cmap(),ids={},sm=new Map();X={};
+ const seq=[...S.arts].sort((p,q)=>p.time<q.time?-1:p.time>q.time?1:0);
+ for(const a of S.arts)ids[a.id]=(ids[a.id]||0)+1;
+ for(const a of seq){const I=[],e=(t,f)=>I.push({t,f,e:1}),w=(t,f)=>I.push({t,f});const ns=sp(a.names),es=sp(a.emails);
+  if(!a.title.trim())e('제목이 비었습니다');if(!a.body.trim())e('본문이 비었습니다');
+  if(a.title!==a.title.trim()||a.body!==trimB(a.body))e('앞뒤 공백이나 빈 줄이 있습니다','space');
+  if(a.body.search(SIGN)>=0)e('기자 맺음말이 본문에 남아 있습니다','sign');
+  if(brk(a.body)!==a.body)e('문장마다 줄이 바뀌지 않았습니다','brk');
+  if(!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(a.time))e('시각을 연-월-일 시:분:초로 적어야 합니다');else if(!ms.includes(a.time.slice(0,7)))e('대상 월이 아닌 기사입니다. 공개 시각을 확인하세요');
+  if(!CATS.includes(a.cat))e(`'${a.cat||'빈칸'}'은 네이버 카테고리가 아닙니다`,cm.has(a.cat)?'cat':'');
+  if(!ns.length)e('기자명이 비었습니다');const un=ns.filter(n=>!R.has(n));
+  if(a.group===''&&ns.length&&!un.length)e('통합 바이라인 칸이 비었습니다','grp');else if(!/^[YN]$/.test(a.group))e('통합 바이라인에 Y나 N을 넣으세요');
+  for(const k of['staff','vid','pho'])if(!/^[YN]$/.test(a[k]))e(F[k]+'에 Y나 N을 넣으세요',a[k]===''?(k==='staff'&&ns.length&&!un.length?'staff':k==='pho'&&a.body.length>150?'phob':''):'');
+  if(a.group==='Y')w('통합 바이라인은 1건만 있어도 4점 감점입니다. 실제 작성자를 확인하세요');else if(un.length)w(`명단에 없는 작성자: ${un.join(', ')}`);
+  if(ns.some((n,i)=>R.get(n)&&R.get(n)!==es[i]))e('이메일이 기자 명단과 다릅니다','mail');else if(es.length<ns.length)e('이메일이 빠졌습니다');
+  if(a.pho==='Y'&&a.body.length>150)w('본문이 긴데 사진 기사로 표시됐습니다','pho');
+  if(a.vid==='N'&&/앵\s*커|리포트\s*▶/.test(a.body))w('방송 원고 같은데 영상이 N입니다','vid');
+  if(ids[a.id]>1)e('같은 기사 번호가 또 있습니다');
+  const ss=[...new Set(sent(a.body).map(x=>x.replace(/\s|[.,"']/g,'')).filter(x=>x.length>5))],hit={};for(const x of ss)for(const o of sm.get(x)||[])hit[o]=(hit[o]||0)+1;
+  const top=Object.entries(hit).sort((p,q)=>q[1]-p[1])[0];if(top&&top[1]/ss.length>=.6)w(`먼저 나간 ${top[0]}번과 문장이 ${Math.round(top[1]/ss.length*100)}% 같습니다. 빼지 말고 자체 기사 집계에서 확인하세요`);
+  for(const x of ss){if(!sm.has(x))sm.set(x,[]);sm.get(x).push(a.id)}
+  X[a.id]=I}}
+const errs=a=>(X[a.id]||[]).filter(i=>i.e).length,ST={wait:'검수 전',ok:'승인',hold:'보류'};
+const get=()=>S.arts.find(a=>a.id===cur);
+const change=(a,k,v)=>{if(a[k]===v)return;a[k]=v;a.at=Date.now();a.who=S.set.me;if(a.st==='ok')a.st='wait'};
+const apply=(a,f)=>{const o=J(Object.fromEntries(KEYS.map(k=>[k,a[k]])));FIX[f](a);if(KEYS.some(k=>o[k]!==a[k])){a.at=Date.now();a.who=S.set.me;if(a.st==='ok')a.st='wait';return 1}return 0};
+
+/* 화면 */
+function head(){const n=S.arts.length,ok=S.arts.filter(a=>a.st==='ok').length,ho=S.arts.filter(a=>a.st==='hold').length,er=S.arts.filter(errs).length;
+ $('sum').textContent=`기사 ${n}건 가운데 ${ok}건 승인, ${er}건은 고칠 것이 있습니다.`;$('bar').innerHTML=`<i style="width:${n?ok/n*100:0}%"></i><i style="width:${n?ho/n*100:0}%"></i>`;$('bar').setAttribute('aria-label',`승인 ${ok}건, 보류 ${ho}건, 전체 ${n}건`);
+ const t=new Date(),d=Math.round((new Date(2027,0,29)-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);$('dday').textContent=d>0?'D-'+d:d===0?'D-day':'마감';$('demo').hidden=$('demo2').hidden=!S.demo;$('b-undo').disabled=!undo.length}
+const filt=()=>{const q=$('q').value.trim().toLowerCase(),st=$('f-st').value,as=$('f-as').value;return S.arts.filter(a=>(!q||(a.title+a.names+a.id).toLowerCase().includes(q))&&(!st||(st==='err'?errs(a):a.st===st))&&(!as||a.as===as))};
+function list(){const L=filt();$('cnt').textContent=`${L.length}건 표시`;$('list').innerHTML=L.slice(0,shown).map(a=>`<button data-id="${E(a.id)}"${a.id===cur?' aria-current="true"':''}>${E(a.title.trim()||'제목 없음')}<small>${E(a.time.slice(0,10))} · ${E(a.names)} · ${ST[a.st]}${errs(a)?` · <b>고칠 것 ${errs(a)}</b>`:X[a.id].length?' · 확인할 것 '+X[a.id].length:''}</small></button>`).join('')+(L.length>shown?'<button data-more="1">100건 더 보기</button>':'')||'<p class="s" style="padding:12px 0">조건에 맞는 기사가 없습니다.</p>'}
+function diff(o,n){const A=o.split(/\s+/).filter(Boolean),B=n.split(/\s+/).filter(Boolean),p=A.length,q=B.length;if(p*q>4e6)return '본문이 길어 비교를 생략했습니다.';const T=Array.from({length:p+1},()=>new Uint16Array(q+1));for(let i=p-1;i>=0;i--)for(let j=q-1;j>=0;j--)T[i][j]=A[i]===B[j]?T[i+1][j+1]+1:Math.max(T[i+1][j],T[i][j+1]);
+ let i=0,j=0,r=[],c=0;while(i<p||j<q){if(i<p&&j<q&&A[i]===B[j]){r.push(E(A[i]));i++;j++}else if(j>=q||(i<p&&T[i+1][j]>=T[i][j+1])){r.push('<del>'+E(A[i++])+'</del>');c++}else{r.push('<ins>'+E(B[j++])+'</ins>');c++}}return c?r.join(' '):o===n?'고친 곳이 없습니다.':'글자는 그대로이고 공백과 줄바꿈만 바뀌었습니다.'}
+const issHtml=a=>(mine[a.id]?`<li><span>다른 사람이 같은 곳(${Object.keys(mine[a.id]).map(k=>F[k]).join(', ')})을 먼저 고쳤습니다.</span><button data-mine="1">내가 쓴 것으로</button></li>`:'')+X[a.id].map((i,k)=>`<li class="${i.e?'':'q'}"><span>${i.e?'':'확인: '}${E(i.t)}</span>${i.f?`<button data-fix="${i.f}">고치기</button>`:''}</li>`).join('');
+const yn=(k,a)=>`<div><label for="f-${k}">${F[k]}</label><select id="f-${k}" data-k="${k}">${['','Y','N'].map(v=>`<option${v===a[k]?' selected':''}>${v}</option>`).join('')}</select></div>`;
+function editor(){curT=cur;const a=get();if(!a){$('ed').innerHTML='<p>왼쪽에서 기사를 고르세요.</p>';return}
+ const inp=(k,c='')=>`<div class="${c}"><label for="f-${k}">${F[k]}</label><input id="f-${k}" data-k="${k}" value="${E(a[k])}"></div>`;
+ $('ed').innerHTML=`<ul class="iss" id="iss">${issHtml(a)}</ul><label for="f-title">제목</label><input id="f-title" data-k="title" value="${E(a.title)}"><div class="meta">${inp('time','d')}<div><label for="f-cat">카테고리</label><select id="f-cat" data-k="cat">${[...new Set([a.cat,...CATS])].map(c=>`<option${c===a.cat?' selected':''}>${E(c)}</option>`).join('')}</select></div><div><label for="f-as2">담당</label><select id="f-as2"><option></option>${revs().map(r=>`<option${r===a.as?' selected':''}>${E(r)}</option>`).join('')}</select></div>${inp('names','d')}${inp('emails','d')}${yn('staff',a)}${yn('group',a)}${yn('vid',a)}${yn('pho',a)}</div>
+ <label for="f-body">본문</label><textarea id="f-body" data-k="body">\n${E(a.body)}</textarea><h3>원본과 비교</h3><div id="diff">${diff(a.orig.body,a.body)}</div>
+ <label for="f-memo" style="margin-top:12px">검수 메모</label><input id="f-memo" value="${E(a.memo)}"><p class="s" style="margin-top:8px">${/^https:\/\//.test(a.url)?`<a href="${E(a.url)}" style="color:inherit">홈페이지 기사 열기</a> · `:''}기사 번호 ${E(a.id)}${a.who?` · 마지막 작업 ${E(a.who)}`:''}</p>
+ <div class="row act"><button class="p" data-st="ok"${errs(a)?' disabled':''}>승인하고 다음</button><button data-st="hold">보류</button><button data-org="1">원본으로</button><span class="s" id="st">${ST[a.st]}${errs(a)?'. 고칠 것을 마쳐야 승인됩니다':''}</span></div>`}
+const revs=()=>S.set.rev.split('\n').map(x=>x.trim()).filter(Boolean);
+function soft(){check();const a=get();if(!a)return;$('iss').innerHTML=issHtml(a);$('diff').innerHTML=diff(a.orig.body,a.body);const o=document.querySelector('[data-st=ok]');o.disabled=!!errs(a);$('st').textContent=ST[a.st]+(errs(a)?'. 고칠 것을 마쳐야 승인됩니다':'');list();head();save()}
+const pct=(n,d)=>d?n/d*100:0;
+function monV(){const ms=months(),C=ms.map(m=>S.arts.filter(a=>a.time.startsWith(m))),td=(v,ok)=>`<td class="${ok?'':'bad'}">${v}${ok?'':' 부족'}</td>`;
+ const rows=[['전체 기사',c=>`<td>${c.length}건</td>`],['영상 기사 120건 이상',c=>{const n=c.filter(a=>a.vid==='Y').length;return td(n+'건',n>=120)}],['영상 비율 30% 이상',c=>{const p=pct(c.filter(a=>a.vid==='Y').length,c.length);return td(p.toFixed(1)+'%',p>=30)}],...CATS.map(k=>[k+' 5% 이상',c=>{const p=pct(c.filter(a=>a.cat===k).length,c.length);return td(p.toFixed(1)+'%',p>=5)}]),['승인',c=>`<td>${c.filter(a=>a.st==='ok').length}건</td>`]];
+ $('mon').innerHTML=`<table><thead><tr><th>기준</th>${ms.map(m=>`<th>${E(m)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t,f])=>`<tr><td>${t}</td>${C.map(f).join('')}</tr>`).join('')}</tbody></table>`;
+ $('exp').innerHTML=ms.map((m,i)=>{const ok=C[i].length&&C[i].every(a=>a.st==='ok'&&!errs(a));return`<button data-exp="${E(m)}" class="${ok?'p':''}"${C[i].length?'':' disabled'}>${E(m)} ${ok?'제출본':'임시본'} 저장</button>`}).join('')+'<button data-exp="log">바꾼 내용 기록 저장</button>';
+ const R=roster(),P={};S.arts.filter(a=>ms.includes(a.time.slice(0,7))).forEach(a=>new Set(sp(a.names).map(n=>R.has(n)?n:'명단에 없는 작성자')).forEach(n=>P[n]=(P[n]||0)+1));
+ const r=Object.entries(P).map(([n,c])=>[n,c/(ms.length||1)]).sort((x,y)=>y[1]-x[1]),av=+S.set.avg||0,mx=Math.max(av*2,...r.map(x=>x[1]),1);
+ $('rep').innerHTML=r.map(([n,c])=>`<div style="display:grid;grid-template-columns:9em 1fr 5em;gap:10px;align-items:center;padding:5px 0"><span>${E(n)}</span><span style="height:14px;width:${c/mx*100}%;background:${av&&c>av*2?'var(--red)':'var(--ink)'}"></span><span class="${av&&c>av*2?'bad':''}">${c.toFixed(1)}건</span></div>`).join('')}
+function deepV(){const D=S.arts.filter(a=>a.deep),N=+S.set.deep||17,miss=CATS.filter(c=>!D.some(a=>a.cat===c));
+ $('dsum').innerHTML=`<p><span class="big">${D.length}</span> / ${N}건 선택</p><p class="${D.length===N&&!miss.length?'':'bad'}">${D.length<N?`${N-D.length}건 더 골라야 합니다. `:D.length>N?`${D.length-N}건을 빼야 합니다. `:''}${miss.length?`${miss.join(', ')} 분야 기사가 없습니다.`:''}</p>`;
+ const L=[...S.arts].map(a=>[a,sent(a.body).length]).sort((x,y)=>y[0].deep-x[0].deep||y[1]-x[1]).slice(0,60);
+ $('dlist').innerHTML=L.map(([a,n],i)=>`<div class="dp"><input type="checkbox" id="d-${i}" data-deep="${E(a.id)}"${a.deep?' checked':''}><div><label for="d-${i}" style="font-size:17px;color:var(--ink);font-weight:500">${E(a.title)}</label><span class="s">${E(a.cat)} · ${E(a.names)} · ${n}문장 · 인용 ${(a.body.match(/["“][^"”]+["”]/g)||[]).length}곳</span>${a.deep?`<div class="crit">${CRIT.map((c,k)=>`<label><input type="checkbox" data-c="${k}" data-ci="${E(a.id)}"${a.crit.includes(k)?' checked':''}>${c}</label>`).join('')}</div>`:''}</div></div>`).join('')+(S.arts.length>60?'<p class="s">문장이 많은 60건까지 보여 줍니다.</p>':'')}
+function scoreV(){const s=S.score;$('stb').innerHTML=SC.map(([k,n,m,o,t])=>`<tr><td><b>${k}. ${n}</b> (${m}점)<div class="s">${t}</div></td><td><select data-s="${k}" aria-label="${n}">${o.map(v=>`<option${v===+s[k]?' selected':''}>${v}</option>`).join('')}</select></td></tr>`).join('')+`<tr><td><b>K. 부정 평가 감점</b> (최대 10점)<div class="s">최근 24개월 누적 점수를 양수로 입력</div></td><td><input type="number" id="s-K" data-s="K" min="0" max="10" value="${+s.K||0}" aria-label="감점"></td></tr>`;scoreR()}
+function scoreR(){const s=S.score,t=SC.reduce((x,[k])=>x+ +s[k],0)-(+s.K||0),z=SC.filter(x=>x[5]&&!+s[x[0]]).map(x=>x[0]),ok=t>=40&&!z.length,need=40-(t-s.B),b=[0,1,3,6,9,12,15].find(v=>v>=need);
+ $('sres').innerHTML=`<div class="big">${t}점</div><div class="gauge"><i style="width:${Math.max(0,t)*2}%"></i><u></u><span>통과 40점</span></div><p><b class="${ok?'':'bad'}">${ok?'정량평가 통과 예상':z.length?`탈락 예상: ${z.join(', ')} 항목이 0점`:'탈락 예상: 40점 미만'}</b></p><p>${b===undefined?'B가 만점이어도 40점이 되지 않습니다.':`다른 항목이 그대로면 B에서 ${b}점 이상이 필요합니다.`}</p>${85-t<=50?`<p>총점 85점을 넘기려면 정성평가에서 50점 가운데 ${85-t}점이 필요합니다.</p>`:'<p>정성평가 만점을 받아도 총점 85점에 못 미칩니다.</p>'}`}
+function planV(){const t=new Date(),td=[t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');
+ $('tl').innerHTML=PLAN.map(([d,n,o],i)=>`<li class="${o?'off':''} ${S.plan[i]?'x':''}"><input type="checkbox" id="p-${i}" data-p="${i}"${S.plan[i]?' checked':''}><b>${+d.slice(5,7)}월 ${+d.slice(8)}일</b><label for="p-${i}" style="font-size:16px;color:inherit">${n}</label><span class="s">${S.plan[i]?'완료':d<td?'지남':d===td?'오늘':''}</span></li>`).join('')+'<li class="off"><span style="width:22px"></span><b>6월</b><span>심사 결과 발표 예정</span></li>';
+ $('docs').innerHTML=DOCS.map(([n,w],i)=>`<tr><td data-l="서류"><b>${n}</b></td><td data-l="할 일">${w}</td><td data-l="진행"><select data-d="${i}" aria-label="${n} 진행">${['시작 전','진행 중','확보','해당 없음'].map(v=>`<option${v===(S.docs[i]||'시작 전')?' selected':''}>${v}</option>`).join('')}</select></td></tr>`).join('');
+ $('chk').innerHTML=CHK.map((n,i)=>`<li style="grid-template-columns:auto 1fr"><input type="checkbox" id="c-${i}" data-ck="${i}"${S.chk[i]?' checked':''}><label for="c-${i}" style="font-size:16px;color:var(--ink)">${n}</label></li>`).join('')}
+const SET={mon:'s-mon',me:'s-me',rev:'s-rev',ros:'s-ros',map:'s-map',avg:'s-avg',deep:'s-deep'};
+function setV(){for(const k in SET)$(SET[k]).value=S.set[k]??''}
+const VW={months:monV,deep:deepV,score:scoreV,plan:planV,setup:setV};
+function all(){check();const v=$('f-as').value;$('f-as').innerHTML='<option value="">모든 담당</option>'+revs().map(r=>`<option>${E(r)}</option>`).join('');$('f-as').value=revs().includes(v)?v:'';head();list();editor();VW[tab]?.();save()}
+function go(){const t=location.hash.slice(1);tab=$('v-'+t)?t:'review';for(const a of $('nav').children){const on=a.hash==='#'+tab;$('v-'+a.hash.slice(1)).hidden=!on;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')}VW[tab]?.()}
+
+/* 파일 */
+const norm=x=>String(x??'').toLowerCase().replace(/[\s()_\-.·*]/g,''),pad=n=>String(n).padStart(2,'0');
+const timeOf=v=>{if(typeof v==='number'&&v>2e4&&v<9e4){const d=XLSX.SSF.parse_date_code(v);return`${d.y}-${pad(d.m)}-${pad(d.d)} ${pad(d.H)}:${pad(d.M)}:${pad(Math.floor(d.S))}`}const m=String(v??'').trim().match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:\D+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);return m&&m[4]!==undefined?`${m[1]}-${pad(m[2])}-${pad(m[3])} ${pad(m[4])}:${pad(m[5])}:${pad(m[6]||0)}`:String(v??'').trim()};
+async function readX(f){const u=await f.arrayBuffer();let wb;if(/\.csv$/i.test(f.name)){let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(u)}catch{t=new TextDecoder('euc-kr').decode(u)}wb=XLSX.read(t,{type:'string',raw:true})}else wb=XLSX.read(u);
+ const R=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});let best=[-1,0,{}];
+ R.slice(0,15).forEach((r,i)=>{const m={};let c=0;r.forEach((x,j)=>{const n=norm(x);for(const k of KEYS)if(ALIAS[k].includes(n)||((k==='names'||k==='emails')&&ALIAS[k].includes(n.replace(/\d$/,'')))){(m[k]=m[k]||[]).push(j);c++;break}});if(c>best[1])best=[i,c,m]});
+ const[hi,,m]=best;if(!m.title||!m.body)throw Error(`${f.name}: 제목과 본문 열을 찾지 못했습니다.`);
+ const flag=v=>{v=String(v).trim().toUpperCase();return({'예':'Y','O':'Y','TRUE':'Y','1':'Y','아니오':'N','아니요':'N','X':'N','FALSE':'N','0':'N'})[v]??v};
+ const out=[];R.slice(hi+1).forEach((r,i)=>{const g=k=>m[k]?r[m[k][0]]:'',ms=k=>(m[k]||[]).map(j=>String(r[j]).trim()).filter(Boolean).join(', ');if(!String(g('title')).trim()&&!String(g('body')).trim())return;const url=String(g('url')).trim();
+  out.push(mk({id:(url.match(/(\d{5,})\/?$/)||[])[1]||String(g('id')).trim()||`${f.name}-${i+1}`,url,title:String(g('title')),body:String(g('body')).replace(/\r/g,''),time:timeOf(g('time')),cat:String(g('cat')).trim(),names:ms('names'),emails:ms('emails'),staff:flag(g('staff')),group:flag(g('group')),vid:flag(g('vid')),pho:flag(g('pho'))}))});
+ return{out,miss:KEYS.filter(k=>!m[k]&&k!=='id'&&k!=='url').map(k=>F[k])}}
+async function dl(name,blob){const c=window.claude?.use?await window.claude.use('downloads'):null;if(c){try{await c.save({filename:name,data:blob});say(name+' 파일을 저장했습니다.')}catch{say('저장하지 않았습니다.')}return}
+ if(window.claude?.use){say('이 화면에서는 파일을 저장할 수 없습니다. 페이지를 새 창에서 열어 보세요.');return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
+const book=(rows,sheet)=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),sheet);return new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+const cut=x=>String(x).slice(0,32000),day=()=>{const t=new Date();return`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}`};
+function exportM(m){const L=S.arts.filter(a=>a.time.startsWith(m)).sort((x,y)=>x.time<y.time?-1:1),ok=L.every(a=>a.st==='ok'&&!errs(a)),long=L.filter(a=>a.body.length>32000).length;if(long){say(`본문이 엑셀 한 칸보다 긴 기사가 ${long}건 있어 저장하지 않았습니다.`);return}
+ dl(`전체기사_${m}_${ok?'제출본':'임시본'}.xlsx`,book([KEYS.map(k=>F[k]),...L.map(a=>KEYS.map(k=>a[k]))],'기사 목록'))}
+function exportLog(){const r=[['기사 번호','항목','바꾸기 전','바꾼 뒤','마지막 작업자','상태','메모']];for(const a of S.arts)for(const k of KEYS)if(a[k]!==a.orig[k])r.push([a.id,F[k],cut(a.orig[k]),cut(a[k]),a.who,ST[a.st],a.memo]);dl(`바꾼내용_${day()}.xlsx`,book(r,'바꾼 내용'))}
+
+/* 동작 */
+$('list').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.more){shown+=100;list();return}cur=t.dataset.id;list();editor();if(innerWidth<=800)$('ed').scrollIntoView()};
+for(const i of['q','f-st','f-as'])$(i).addEventListener('input',()=>{shown=100;list()});
+let ty,lastK='';$('ed').addEventListener('input',e=>{const a=get(),k=e.target.dataset.k;if(!a)return;if(k){if(lastK!==a.id+k){mark();lastK=a.id+k}change(a,k,e.target.value);clearTimeout(ty);ty=setTimeout(soft,250)}else if(e.target.id==='f-memo'){a.memo=e.target.value;a.at=Date.now();save()}else if(e.target.id==='f-as2'){a.as=e.target.value;list();save()}});
+$('ed').onclick=e=>{const t=e.target.closest('button'),a=get();if(!t||!a)return;clearTimeout(ty);lastK='';if(t.dataset.mine){mark();for(const[k,v]of Object.entries(mine[a.id]||{}))change(a,k,v);delete mine[a.id];all()}else if(t.dataset.fix){mark();apply(a,t.dataset.fix);all()}
+ else if(t.dataset.org){mark();Object.assign(a,J(a.orig));a.st='wait';a.at=Date.now();a.who=S.set.me;all()}
+ else if(t.dataset.st){check();if(t.dataset.st==='ok'&&errs(a)){soft();return}const L=filt(),i=L.indexOf(a);mark();a.st=t.dataset.st;a.who=S.set.me;a.at=Date.now();const n=[...L.slice(i+1),...L.slice(0,Math.max(i,0))].find(x=>x.st==='wait');if(a.st==='ok'){if(n)cur=n.id;else say('이 목록에는 검수할 기사가 더 없습니다.')}all();if(a.st==='ok'&&n)$('ed').scrollIntoView()}};
+$('b-fix').onclick=()=>{mark();let n=0;for(const a of S.arts){let c=0;for(const i of X[a.id])if(SAFE.includes(i.f))c|=apply(a,i.f);if(brk(a.body)!==a.body)c|=apply(a,'brk');n+=c}all();say(n?`기사 ${n}건에서 공백, 맺음말, 줄바꿈, 이메일 등을 고쳤습니다. 되돌리기로 취소할 수 있습니다.`:'한꺼번에 고칠 것이 없습니다.')};
+$('b-undo').onclick=()=>{const u=undo.pop();if(u){Object.assign(S,u);lastK='';all();say('직전 작업을 되돌렸습니다.')}};
+$('x-in').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!window.XLSX){say('엑셀 읽기 기능을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');return}try{const rs=await Promise.all(fs.map(readX)),nw=rs.flatMap(r=>r.out),miss=[...new Set(rs.flatMap(r=>r.miss))];if(!nw.length){say('불러올 기사가 없습니다.');return}mark();if(S.demo){S.arts=[];S.demo=false;if(S.set.ros===init().set.ros)S.set.ros=''}const old=new Set(S.arts.map(a=>a.id)),add=nw.filter(a=>!old.has(a.id));S.arts.push(...add);cur=S.arts[0].id;all();say(`${add.length}건을 불러왔습니다.${nw.length-add.length?` 이미 있는 ${nw.length-add.length}건은 건너뛰었습니다.`:''}${miss.length?` 없는 열: ${miss.join(', ')}.`:''} 설정에서 대상 월과 기자 명단을 확인하세요.`)}catch(x){say(x.message||'파일을 읽지 못했습니다.')}};
+$('b-res').onclick=()=>dl(`검수결과_${(S.set.me||'검수자').replace(/[^\p{L}\d]/gu,'')}_${day()}.json`,new Blob([JSON.stringify({kind:'cp-review',who:S.set.me,items:S.arts})],{type:'application/json'}));
+$('r-in').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let n=0,ad=0,cf=0;try{const D=[];for(const f of fs){const d=JSON.parse(await f.text());if(d.kind!=='cp-review'||!Array.isArray(d.items))throw 0;D.push(d)}mark();for(const d of D)for(const r of d.items){if(!r||typeof r.id!=='string')continue;const it={...mk({}),...r};for(const k of KEYS)it[k]=String(it[k]??'');it.orig=Object.fromEntries(KEYS.map(k=>[k,String(r.orig?.[k]??it[k])]));it.at=+r.at||0;it.st=ST[r.st]?r.st:'wait';it.crit=Array.isArray(r.crit)?r.crit:[];const i=S.arts.findIndex(a=>a.id===it.id);if(i<0){S.arts.push(it);ad++}else{const a=S.arts[i];if(it.at&&a.at&&it.at!==a.at&&a.who!==it.who&&KEYS.some(k=>a[k]!==it[k])){cf++;const w=it.at>a.at?it:a;w.st='hold';w.memo=`${a.who}, ${it.who} 의견이 다름. `+w.memo;S.arts[i]=w}else if(it.at>a.at){S.arts[i]=it;n++}}}all();say(`${n}건을 새 결과로 바꾸고 ${ad}건을 추가했습니다.${cf?` 두 사람이 다르게 고친 ${cf}건은 보류로 두었습니다.`:''}`)}catch{say('검수 결과 파일이 아닙니다.')}};
+$('exp').onclick=e=>{const m=e.target.dataset.exp;if(!m)return;if(!window.XLSX){say('엑셀 저장 기능을 불러오지 못했습니다.');return}m==='log'?exportLog():exportM(m)};
+$('dlist').onchange=e=>{const d=e.target.dataset,a=S.arts.find(x=>x.id===(d.deep??d.ci));if(!a)return;a.at=Date.now();a.who=S.set.me;if(d.deep!==undefined)a.deep=e.target.checked;else a.crit=e.target.checked?[...a.crit,+d.c]:a.crit.filter(x=>x!==+d.c);if(d.deep!==undefined)deepV();save()};
+$('stb').addEventListener('input',e=>{const k=e.target.dataset.s;S.score[k]=k==='K'?Math.min(10,Math.max(0,+e.target.value||0)):+e.target.value;scoreR();save()});
+$('v-plan').onchange=e=>{const d=e.target.dataset;if(d.p)S.plan[d.p]=e.target.checked;if(d.d)S.docs[d.d]=e.target.value;if(d.ck)S.chk[d.ck]=e.target.checked;if(d.p)planV();save()};
+for(const k in SET)$(SET[k]).onchange=e=>{mark();S.set[k]=e.target.value.trim();if(k==='me'&&SV)try{localStorage.setItem('cp-me',S.set.me)}catch{}all()};
+$('b-as').onclick=()=>{const r=revs();if(!r.length){say('검수자를 먼저 적으세요.');return}mark();S.arts.forEach((a,i)=>a.as=r[i%r.length]);all();say(`${S.arts.length}건을 ${r.length}명에게 나눴습니다.`)};
+$('b-fill').onclick=()=>{const k=$('s-fk').value,v=$('s-fv').value;mark();let n=0;for(const a of S.arts)if(a[k]===''){change(a,k,v);n++}all();say(`${F[k]} 빈칸 ${n}건을 ${v}로 채웠습니다.`)};
+let rs=0;$('b-reset').onclick=e=>{if(!S.demo&&Date.now()-rs>6000){rs=Date.now();say(SV?'모든 검수자의 기사가 지워집니다. 정말 비우려면 6초 안에 한 번 더 누르세요.':'정말 비우려면 6초 안에 한 번 더 누르세요.');return}rs=0;mark();const d=init();S.arts=d.arts;S.demo=true;S.set=d.set;cur='900101';all();say('기사와 설정을 예시로 되돌렸습니다. 실수라면 되돌리기를 누르세요.')};
+addEventListener('hashchange',go);
+addEventListener('claude:export',e=>e.detail.setRows('#list',S.arts.map(a=>({...Object.fromEntries(KEYS.map(k=>[F[k],a[k]])),상태:ST[a.st],담당:a.as,메모:a.memo}))));
+
+/* 녹음 PC 서버와 맞추기: rec.local/naver/ 에서 열었을 때만 */
+const V=new Map(),VM={},PARTS=['set','score','docs','chk','plan'],api=(p,b)=>fetch('api/'+p,b?{method:'POST',headers:{'Content-Type':'application/json','X-Naver-Review':'1'},body:JSON.stringify(b)}:{cache:'no-store'});
+const flat=()=>{const o={};for(const p of PARTS)for(const[k,v]of Object.entries(S[p]))if(p+k!=='setme')o[p+'.'+k]=v;return o};
+const info=(t,b)=>{$('sv').hidden=false;$('sv').textContent=t;$('sv').style.fontWeight=b?700:400};
+const diffs=()=>{const A=S.demo?[]:S.arts,ids=new Set(),arts=[];for(const a of A){if(ids.has(a.id))continue;ids.add(a.id);const j=JSON.stringify(a),v=V.get(a.id);if(!v||v.j!==j)arts.push({id:a.id,base:v?.ver||0,data:a,j})}for(const[id,v]of V)if(v.j&&!ids.has(id))arts.push({id,base:v.ver,data:null,j:''});const m=flat(),meta={};for(const k in m)if(JSON.stringify(m[k])!==VM[k])meta[k]=m[k];return{arts,meta,any:arts.length||Object.keys(meta).length}};
+function remote(x){const v=V.get(x.id);if(v&&v.ver>=x.ver)return 0;const nj=x.data?JSON.stringify(x.data):'';let i=S.demo?-1:S.arts.findIndex(a=>a.id===x.id),d=x.data;const loc=i>=0?S.arts[i]:null;
+ if(d&&loc&&JSON.stringify(loc)!==v?.j){const b=v?.j?JSON.parse(v.j):{},m={...d},c={};for(const k in d){const L=JSON.stringify(loc[k]),B=JSON.stringify(b[k]),R=JSON.stringify(d[k]);if(L===B||L===R)continue;if(R===B||k==='at'||k==='who')m[k]=loc[k];else if(F[k]&&k!=='id')c[k]=loc[k];else if(k==='memo')m.memo=d.memo+' / '+loc.memo;else if(k==='st')m.st='hold'}if(m.st==='ok'&&KEYS.some(k=>m[k]!==d[k]))m.st='wait';if(Object.keys(c).length){mine[x.id]=c;m.st=m.st==='ok'?'wait':m.st}d=m}
+ if(x.id===cur)curCh=1;V.set(x.id,{ver:x.ver,j:nj});if(d&&S.demo){S.arts=[];S.demo=false;undo=[];i=-1}
+ if(!d){if(i>=0)S.arts.splice(i,1)}else if(i>=0)S.arts[i]=d;else S.arts.push(d);
+ for(const u of undo){if(u.demo)continue;const n=u.arts.findIndex(a=>a.id===x.id);if(!x.data){if(n>=0)u.arts.splice(n,1)}else if(n>=0)u.arts[n]=J(x.data);else u.arts.push(J(x.data))}return 1}
+let busy=0,again=0;
+async function push(){if(!SV)return;if(busy){again=1;return}const d=diffs();if(!d.any){info('저장됨. 모두가 같은 자료를 봅니다.');return}busy=1;info('저장하는 중');try{const r=await api('save',{who:S.set.me,arts:d.arts.map(({j,...a})=>a),meta:d.meta});if(r.status===401){gate(true);throw 0}if(!r.ok)throw 0;const o=await r.json(),ok=new Set(o.ok);for(const a of d.arts)if(ok.has(a.id))V.set(a.id,{ver:o.ver,j:a.j});for(const k in d.meta)VM[k]=JSON.stringify(d.meta[k]);
+  let c=0;for(const x of o.conflict)c+=remote(x);if(c){say(`다른 사람이 먼저 고친 기사 ${c}건을 합쳤습니다.`);again=1;view()}info('저장됨. 모두가 같은 자료를 봅니다.')}catch{info('아직 저장되지 않았습니다. 연결되면 다시 저장합니다.',1)}busy=0;if(again){again=0;save()}}
+function view(){if(curT===cur&&!curCh&&S.arts.some(a=>a.id===cur)){check();head();list();VW[tab]?.();save();return}curCh=0;if(!S.arts.some(a=>a.id===cur))cur=S.arts[0]?.id;const f=document.activeElement,id=f?.id,p=f?.selectionStart,sc=scrollY;all();if(id&&id!==document.activeElement?.id&&$(id)){$(id).focus({preventScroll:true});try{$(id).setSelectionRange(p,p)}catch{}}scrollTo(0,sc);curT=cur}
+async function pull(){if(!SV||busy||document.hidden)return;busy=1;try{const r=await api('state?since='+SV.rev);if(r.status===401){gate(true);throw 0}if(!r.ok)throw 0;const o=await r.json();if(o.reload){location.reload();return}take(o)}catch{info('서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.',1)}busy=0;if(diffs().any)save();else if(!$('sv').textContent.startsWith('저장됨'))info('저장됨. 모두가 같은 자료를 봅니다.')}
+function take(o){let n=0,had=S.arts.length;for(const x of o.arts)n+=remote(x);for(const[k,v]of Object.entries(o.meta)){const[p,i]=k.split('.'),j=JSON.stringify(v);if(VM[k]!==j){if(JSON.stringify(S[p][i])===VM[k]||VM[k]===undefined){S[p][i]=v;for(const u of undo)if(p==='set')u.set[i]=v}VM[k]=j;n++}}SV.rev=o.rev;
+ if(!S.demo&&!S.arts.length){S.demo=true;S.arts=sample()}if(n)view()}
+function gate(pw){$('gate').hidden=false;$('app').hidden=$('nav').hidden=true;$('g-pw').hidden=!pw;$('g-n').value=S.set.me||'';$('g-e').textContent=''}
+const start=o=>{SV={rev:0};const m=flat();for(const k in m)VM[k]=JSON.stringify(m[k]);$('b-res').hidden=true;$('r-in').parentElement.hidden=true;$('keep').textContent='작업 내용은 메인 녹음 PC에 바로 저장되고 모든 검수자가 함께 봅니다. 고치기 전 내용도 남고, 하루 한 번 사본을 만듭니다.';take(o);info('저장됨. 모두가 같은 자료를 봅니다.');if(!window.pt)window.pt=setInterval(pull,5000)};
+const open_=()=>{$('gate').hidden=true;$('app').hidden=$('nav').hidden=false;all();go()};
+$('gate').onsubmit=async e=>{e.preventDefault();const n=$('g-n').value.trim();if(!n)return;try{if(!$('g-pw').hidden){const r=await api('login',{password:$('g-p').value});if(!r.ok){$('g-e').textContent=(await r.json()).error||'들어가지 못했습니다.';return}$('g-p').value=''}S.set.me=n;try{localStorage.setItem('cp-me',n)}catch{}if(!SV){const r=await api('state?since=0');if(!r.ok)throw 0;start(await r.json())}open_();pull()}catch{$('g-e').textContent='서버에 연결하지 못했습니다.'}};
+addEventListener('beforeunload',e=>{if(SV&&diffs().any){push();e.preventDefault()}});
+addEventListener('visibilitychange',()=>document.hidden?0:pull());
+all();go();(async()=>{let o=null,st=0;if(!window.claude)try{const r=await api('state?since=0');st=r.status;o=await r.json()}catch{}
+ if(o?.app==='naver-review'){let me='';try{me=localStorage.getItem('cp-me')||''}catch{}S.set.me=me;if(st===401)gate(true);else{start(o);me?(all(),go()):gate(false)}return}
+ const d=await load();if(d?.v===1){S=d;cur=S.arts[0]?.id;all();go()}})();
+}</script></body></html>
