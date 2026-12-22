@@ -35,11 +35,15 @@ FAILS = {}
 
 
 # ------------------------------------------------------------ 계정
-# auth.json = {"secret", "users": {이름: {role, salt, hash, on, ver, tmp, last}}}
-# role: site 사이트 관리자(계정만, 기사는 보기만) · admin 프로젝트 관리자(기사·설정·제출, 검수자 계정) · review 검수자
+# auth.json = {"secret", "users": {이름: {roles, salt, hash, on, ver, tmp, last}}}
+# roles 는 여러 개를 함께 켤 수 있다. 할 수 있는 일은 켠 권한을 모두 합친 것이다.
+#   review 일반검수(고치기, 승인) · deep 심층선별(후보 평가) · admin 프로젝트 관리(불러오기, 설정, 최종 선정, 검수자 계정)
+#   site 사이트 관리(모든 계정). 계정을 만드는 사람이 승인까지 하지 않게 다른 권한과 함께 켜지 못한다
 # 예전 설치는 {"secret", "salt", "hash"} 공용 비밀번호 하나. 관리자를 만들면 그때부터 계정 방식으로 바뀐다.
 NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
-CAN = {"site": ("site", "admin", "review"), "admin": ("review",)}      # 누가 어떤 계정을 다룰 수 있나
+STAFF = {"review", "deep"}
+ROLES = STAFF | {"admin", "site"}
+OLD = {"review": ["review"], "deep": ["deep"], "admin": ["admin", "review", "deep"], "site": ["site"]}     # 권한이 하나뿐이던 때의 계정
 INIT = "12345678"                          # 검수자의 초기 비밀번호 (처음 들어올 때 반드시 바꾼다). 관리자 계정에는 쓰지 않는다
 ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
 AUTH_LOCK = threading.RLock()
@@ -58,8 +62,11 @@ def auth():
     with open(AUTH, encoding="utf-8") as f:
         d = json.load(f)
     us = d.get("users")
-    if us and not any(u["role"] == "site" for u in us.values()):      # 권한을 나누기 전에 만든 첫 관리자
-        next((u for u in us.values() if u["role"] == "admin"), next(iter(us.values())))["role"] = "site"
+    for u in (us or {}).values():
+        if "roles" not in u:
+            u["roles"] = OLD.get(u.pop("role", ""), ["review"])
+    if us and not any("site" in u["roles"] for u in us.values()):     # 권한을 나누기 전에 만든 첫 관리자
+        next((u for u in us.values() if "admin" in u["roles"]), next(iter(us.values())))["roles"] = ["site"]
     return d
 
 
@@ -80,7 +87,7 @@ def make_admin(name, pw):
         first = "users" not in d
         d = {"secret": secrets.token_hex(32) if first or "secret" not in d else d["secret"], "users": d.get("users", {})}
         old = d["users"].get(name, {})
-        d["users"][name] = {"role": "site", "on": True, "ver": old.get("ver", 0) + 1, "tmp": False, "last": old.get("last", 0), **new_pw(pw)}
+        d["users"][name] = {"roles": ["site"], "on": True, "ver": old.get("ver", 0) + 1, "tmp": False, "last": old.get("last", 0), **new_pw(pw)}
         write_auth(d)
 
 
@@ -126,7 +133,7 @@ def token(d, name, exp):
 
 
 def session(cookie):
-    """로그인한 사람 {"name", "role", "tmp"} 또는 None. role: site, admin, review 또는 shared(예전 공용 비밀번호)"""
+    """로그인한 사람 {"name", "roles", "tmp", "shared"} 또는 None. shared 는 예전 공용 비밀번호"""
     m = re.search(r"(?:^|;\s*)nrv=([A-Za-z0-9_-]{4,400})\.([0-9a-f]{64})(?:;|$)", cookie or "")
     if not m:
         return None
@@ -138,9 +145,9 @@ def session(cookie):
         if exp < time.time():
             return None
         if "users" not in d:
-            return {"name": "", "role": "shared", "tmp": False}
+            return {"name": "", "roles": ["admin", "review", "deep"], "tmp": False, "shared": True}
         u = d["users"].get(name)
-        return {"name": name, "role": u["role"], "tmp": u["tmp"]} if u and u["on"] and u["ver"] == ver else None
+        return {"name": name, "roles": u["roles"], "tmp": u["tmp"], "shared": False} if u and u["on"] and u["ver"] == ver else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -153,17 +160,32 @@ def mode():
 
 
 def people():
-    return [{"name": n, "role": u["role"]} for n, u in auth().get("users", {}).items() if u["on"]]
+    return [{"name": n, "roles": u["roles"]} for n, u in auth().get("users", {}).items() if u["on"]]
+
+
+def manager(me):
+    return "site" in me["roles"] or "admin" in me["roles"]
+
+
+KO = {"review": "일반검수", "deep": "심층선별", "admin": "프로젝트 관리", "site": "사이트 관리"}
 
 
 def user_op(me, req):
-    """사이트 관리자는 모든 계정, 프로젝트 관리자는 검수자 계정만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
+    """사이트 관리자는 모든 계정, 프로젝트 관리자는 일반검수·심층선별 계정만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
     op, name = req.get("op"), str(req.get("name") or "").strip()
+    may = ROLES if "site" in me["roles"] else STAFF
+    new = req.get("roles")
     with AUTH_LOCK:
         d = auth()
-        us, may, role = d["users"], CAN[me["role"]], req.get("role")
-        if op in ("add", "role") and role not in may or op != "add" and name in us and us[name]["role"] not in may:
-            return 403, {"error": "이 계정은 사이트 관리자만 다룰 수 있습니다."}
+        us = d["users"]
+        if op in ("add", "roles"):
+            if not isinstance(new, list) or not new or not all(isinstance(x, str) for x in new) or not set(new) <= ROLES:
+                return 400, {"error": "권한을 하나 이상 골라 주세요."}
+            if not set(new) <= may:
+                return 403, {"error": "이 권한은 사이트 관리자만 줄 수 있습니다."}
+            if "site" in new and len(set(new)) > 1:
+                return 400, {"error": "사이트 관리는 다른 권한과 함께 켤 수 없습니다. 계정을 따로 만들어 주세요."}
+            new = [r for r in KO if r in new]
         if op == "add":
             if not NAME.fullmatch(name):
                 return 400, {"error": "이름은 한글, 영문, 숫자로 20자까지 적어 주세요."}
@@ -171,29 +193,52 @@ def user_op(me, req):
                 return 400, {"error": "같은 이름이 이미 있습니다. 동명이인이면 이름 뒤에 부서를 붙여 주세요."}
             if len(us) >= 100:
                 return 400, {"error": "계정은 100개까지 만들 수 있습니다."}
-            us[name] = {"role": role, "on": True, "ver": 1, "tmp": True, "last": 0}
+            us[name] = {"roles": new, "on": True, "ver": 1, "tmp": True, "last": 0}
         elif name not in us:
             return 404, {"error": "없는 이름입니다."}
-        u, pw = us[name], None
-        if op in ("off", "role") and name == me["name"]:
-            return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 사이트 관리자에게 부탁하세요."}
-        if op == "role":
-            u["role"] = role
-        if op in ("add", "reset") or op == "role" and u["tmp"] and role != "review":     # 초기 비밀번호인 채로 관리자가 되지 않게
-            pw = INIT if u["role"] == "review" else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
+        elif not set(us[name]["roles"]) <= may:
+            return 403, {"error": "이 계정은 사이트 관리자만 다룰 수 있습니다."}
+        elif op in ("off", "roles") and name == me["name"]:
+            return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 관리자에게 부탁하세요."}
+        u, pw, was = us[name], None, us[name]["roles"]
+        if op == "roles":
+            u["roles"] = new
+        if op in ("add", "reset") or op == "roles" and u["tmp"] and not set(new) <= STAFF:     # 초기 비밀번호인 채로 관리자가 되지 않게
+            pw = INIT if set(u["roles"]) <= STAFF else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
             u.update(new_pw(pw), tmp=True)
         elif op in ("off", "on"):
             u["on"] = op == "on"
-        elif op != "role":
+        elif op != "roles":
             return 400, {"error": "잘못된 요청"}
         if op != "add":
             u["ver"] += 1                      # 이미 들어와 있던 화면은 바로 로그아웃된다
         write_auth(d)
+        ko = lambda r: ", ".join(KO[x] for x in r)
+        account_log(me["name"], name, {"add": f"계정 추가 ({ko(u['roles'])})", "reset": "비밀번호 초기화", "off": "사용 중지", "on": "다시 사용",
+                                       "roles": f"권한 변경: {ko(was)} → {ko(u['roles'])}"}[op])
     return 200, {"ok": True, "password": pw, "users": user_list()}
 
 
+def account_log(who, name, text):
+    with LOCK:
+        c = connect()
+        try:
+            c.execute("INSERT INTO acct VALUES(?,?,?,?)", (int(time.time()), who, name, text))
+            c.commit()
+        finally:
+            c.close()
+
+
+def account_rows():
+    c = connect()
+    try:
+        return [dict(zip(("at", "who", "name", "text"), r)) for r in c.execute("SELECT at,who,name,text FROM acct ORDER BY rowid DESC LIMIT 100")]
+    finally:
+        c.close()
+
+
 def user_list():
-    return [{"name": n, "role": u["role"], "on": u["on"], "tmp": u["tmp"], "last": u.get("last", 0)} for n, u in auth()["users"].items()]
+    return [{"name": n, "roles": u["roles"], "on": u["on"], "tmp": u["tmp"], "last": u.get("last", 0)} for n, u in auth()["users"].items()]
 
 
 def history(limit=200):
@@ -206,7 +251,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat") and a.get(k) != b.get(k)]
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby") and a.get(k) != b.get(k)]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
         return out
@@ -231,6 +276,8 @@ def init_db():
       CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, ver INT NOT NULL, v TEXT);
       CREATE TABLE IF NOT EXISTS hist(id TEXT, ver INT, at INT, who TEXT, data TEXT);
       CREATE INDEX IF NOT EXISTS hist_id ON hist(id, at);
+      CREATE TABLE IF NOT EXISTS ev(id TEXT, who TEXT, ver INT NOT NULL, data TEXT, PRIMARY KEY(id, who));
+      CREATE TABLE IF NOT EXISTS acct(at INT, who TEXT, name TEXT, text TEXT);
       CREATE TABLE IF NOT EXISTS seq(n INT);""")
     if not c.execute("SELECT 1 FROM seq").fetchone():
         c.execute("INSERT INTO seq VALUES(0)")
@@ -242,18 +289,67 @@ def row(r):
     return {"id": r[0], "ver": r[1], "data": json.loads(r[2]) if r[2] else None}
 
 
-def state(since):
+def state(since, me):
     c = connect()
     try:
         c.execute("BEGIN")
         rev = c.execute("SELECT n FROM seq").fetchone()[0]
         if since > rev:            # 사본으로 되돌린 뒤: 처음부터 다시 받게 한다
-            return {"rev": rev, "reload": True, "arts": [], "meta": {}}
+            return {"rev": rev, "reload": True, "arts": [], "meta": {}, "evals": []}
         arts = [row(r) for r in c.execute("SELECT id,ver,data FROM art WHERE ver>? ORDER BY rowid", (since,))]
         meta = {k: json.loads(v) for k, v in c.execute("SELECT k,v FROM meta WHERE ver>?", (since,))}
-        return {"rev": rev, "arts": arts, "meta": meta}
+        evals = evals_for(c, me, "WHERE ver>?", (since,))
+        return {"rev": rev, "arts": arts, "meta": meta, "evals": evals}
     finally:
         c.close()
+
+
+def evals_for(c, me, where, args):
+    """평가 목록. 심층선별 권한이 있으면 자기 평가를 저장하기 전에는 다른 사람의 점수를 가린다 (자기가 쓴 기사는 평가할 수 없으니 관리자에게는 보여 준다)"""
+    if not {"deep", "admin", "site"} & set(me["roles"]):
+        return []
+    out, blind = [], "deep" in me["roles"] and not me["shared"]
+    for i, w, d in c.execute("SELECT id,who,data FROM ev " + where, args).fetchall():
+        hide = False
+        if blind and w != me["name"] and d:
+            mine = c.execute("SELECT data FROM ev WHERE id=? AND who=?", (i, me["name"])).fetchone()
+            hide = not (mine and mine[0]) and not ("admin" in me["roles"] and me["name"] in author(c, i))
+        out.append({"id": i, "who": w, "data": {"hidden": True} if hide else json.loads(d) if d else None})
+    return out
+
+
+def author(c, i):
+    a = c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
+    return [x.strip() for x in re.split("[,;]", str(json.loads(a[0]).get("names", "")))] if a and a[0] else []
+
+
+def evaluate(req, me):
+    """심층보도 후보 한 건에 대한 한 사람의 평가를 저장한다 (data 가 없으면 지운다)"""
+    i, d = str(req.get("id") or ""), req.get("data")
+    who = me["name"] or str(req.get("who") or "").strip()[:20]
+    if not who:
+        return 400, {"error": "이름을 먼저 적어 주세요."}
+    if d is not None:
+        sc = d.get("score")
+        if not (isinstance(sc, list) and len(sc) == 5 and all(type(x) is int and 0 <= x <= 2 for x in sc)) or d.get("op") not in ("추천", "예비", "제외"):
+            return 400, {"error": "다섯 기준의 점수와 의견을 모두 골라 주세요."}
+        d = {"score": sc, "op": d["op"], "note": str(d.get("note") or "")[:2000], "at": int(time.time())}
+    with LOCK:
+        c = connect()
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            if not author(c, i):
+                return 404, {"error": "없는 기사입니다."}
+            if who in author(c, i):
+                return 403, {"error": "자기가 쓴 기사는 평가할 수 없습니다."}
+            rev = c.execute("SELECT n FROM seq").fetchone()[0] + 1
+            c.execute("INSERT INTO ev VALUES(?,?,?,?) ON CONFLICT(id,who) DO UPDATE SET ver=excluded.ver,data=excluded.data",
+                      (i, who, rev, json.dumps(d, ensure_ascii=False) if d else None))
+            c.execute("UPDATE seq SET n=?", (rev,))
+            c.commit()
+            return 200, {"ok": True, "evals": evals_for(c, me, "WHERE id=?", (i,))}
+        finally:
+            c.close()                          # commit 전이면 되돌려진다
 
 
 class Denied(Exception):
@@ -263,12 +359,11 @@ class Denied(Exception):
 def store(req, me):
     arts, meta = req.get("arts") or [], req.get("meta") or {}
     who = me["name"] or str(req.get("who") or "")[:40]
-    review = me["role"] == "review"            # 검수자는 이미 있는 기사만 고칠 수 있다
-    if not isinstance(arts, list) or not isinstance(meta, dict):
-        raise ValueError("형식 오류")
-    if me["role"] == "site":                   # 사이트 관리자는 기사를 보기만 한다
+    roles = set(me["roles"])
+    admin = "admin" in roles
+    if not roles & {"admin", "review", "deep"}:        # 사이트 관리자는 기사를 보기만 한다
         raise Denied
-    if review and (len(arts) > 50 or any(str(k).startswith("set.") for k in meta)):
+    if not admin and (len(arts) > 50 or any("review" not in roles or str(k).startswith("set.") for k in meta)):
         raise Denied
     now, ok, bad = int(time.time()), [], []
     with LOCK:
@@ -284,16 +379,29 @@ def store(req, me):
                 if cur and cur[1] != base and not (cur[2] is None and base == 0):
                     bad.append(row(cur))
                     continue
-                if review:
-                    was = json.loads(cur[2]) if cur and cur[2] else None
-                    if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as"):
+                was = json.loads(cur[2]) if cur and cur[2] else None
+                diff = lambda skip: any(data.get(k) != was.get(k) for k in {*data, *was} - skip)
+                if not admin:                  # 있는 기사만, 원본·담당·최종 선정은 그대로
+                    if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as") \
+                            or bool(data.get("deep")) != bool(was.get("deep")):
                         raise Denied
+                    if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
+                        raise Denied           # 추천 취소는 추천한 사람과 관리자만
+                    if "review" not in roles and diff({"cand", "cby", "at", "who", "by", "bat"}):      # 심층선별만 있으면 후보 추천만
+                        raise Denied
+                if data is not None and data.get("st") == "ok" and "review" not in roles and (was or {}).get("st") != "ok":
+                    raise Denied               # 승인은 일반검수 권한이 있어야 한다
+                if me["name"] and data and data.get("deep") and not (was or {}).get("deep"):
+                    ev = {r[0] for r in c.execute("SELECT who FROM ev WHERE id=? AND data IS NOT NULL", (i,))}
+                    if not ev - {me["name"]} or not ev - {(was or {}).get("cby") or ""}:
+                        raise Denied           # 최종 선정: 확정하는 사람과 추천한 사람 말고 다른 사람의 평가가 있어야 한다
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
                     old = json.loads(cur[2]) if cur and cur[2] else {}
-                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at")):
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby")):
                         data["who"] = me["name"]
                     elif old:
                         data["who"] = old.get("who", "")
+                    data["cby"] = (old.get("cby", "") if old.get("cand") else me["name"]) if data.get("cand") else ""
                     if data.get("st") != "ok":
                         data["by"] = ""
                     elif old.get("st") != "ok":
@@ -383,12 +491,12 @@ class H(BaseHTTPRequestHandler):
             if not me or me["tmp"]:
                 return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else ""})
             m = re.search(r"(?:^|&)since=(\d{1,12})(?:&|$)", q)
-            return self.out(200, {"app": "naver-review", "mode": mode(), "me": me, "people": people(), **state(int(m[1]) if m else 0)})
+            return self.out(200, {"app": "naver-review", "mode": mode(), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
-            if not me or me["tmp"] or me["role"] not in CAN:
+            if not me or me["tmp"] or not manager(me):
                 return self.out(403, {"error": "관리자만 볼 수 있습니다."})
-            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history()})
+            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history(), "acct": account_rows()})
         self.out(404, {"error": "없는 주소"})
 
     def do_POST(self):
@@ -403,10 +511,10 @@ class H(BaseHTTPRequestHandler):
         if self.path not in ("/api/login", "/api/logout") and (not me or me["tmp"] and self.path != "/api/password"):
             self.close_connection = True
             return self.out(401, {"error": "로그인"})
-        if self.path == "/api/users" and me["role"] not in CAN:
+        if self.path == "/api/users" and (me["shared"] or not manager(me)):
             self.close_connection = True
             return self.out(403, {"error": "관리자만 할 수 있습니다."})
-        if self.path != "/api/save" and n > 4096:
+        if self.path != "/api/save" and n > 16384:
             self.close_connection = True
             return self.out(400, {"error": "잘못된 요청"})
         try:
@@ -417,12 +525,16 @@ class H(BaseHTTPRequestHandler):
                 return self.out(200, store(req, me))
             if self.path == "/api/users":
                 return self.out(*user_op(me, req))
+            if self.path == "/api/eval":
+                if "deep" not in me["roles"]:
+                    raise Denied
+                return self.out(*evaluate(req, me))
             if self.path == "/api/password":
                 return self.password(me, str(req.get("old") or ""), str(req.get("new") or ""))
             if self.path == "/api/logout":
                 return self.out(200, {"ok": True}, extra=[("Set-Cookie", "nrv=; Path=/naver/; Max-Age=0; HttpOnly; SameSite=Strict")])
         except Denied:
-            return self.out(403, {"error": "이 계정으로는 할 수 없는 일입니다. 프로젝트 관리자에게 부탁하세요."})
+            return self.out(403, {"error": "이 권한으로는 할 수 없는 일입니다. 프로젝트 관리자에게 물어보세요."})
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.out(400, {"error": "잘못된 요청"})
         except (OSError, sqlite3.Error) as exc:
@@ -469,7 +581,7 @@ class H(BaseHTTPRequestHandler):
         self.out(200, {"ok": True, "must": bool(users and u["tmp"])}, extra=[self.cookie(d, name)])
 
     def password(self, me, old, new):
-        if me["role"] == "shared":
+        if me["shared"]:
             return self.out(400, {"error": "공용 비밀번호는 녹음 PC 터미널에서 바꿉니다."})
         if len(new) < 8 or len(new) > 200:
             return self.out(400, {"error": "새 비밀번호는 8자 이상이어야 합니다."})
