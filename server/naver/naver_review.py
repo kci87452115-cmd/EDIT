@@ -438,6 +438,9 @@ def store(req, me):
                     elif old:
                         data["who"] = old.get("who", "")
                     data["cby"] = (old.get("cby", "") if old.get("cand") else me["name"]) if data.get("cand") else ""
+                    if data.get("kp"):       # 그대로 둔 사람
+                        had = {x.get("k"): x.get("w", "") for x in old.get("kp") or []}
+                        data["kp"] = [{"k": str(x.get("k"))[:60], "w": had.get(x.get("k"), me["name"]), "at": x.get("at", 0)} for x in data["kp"][:60]]
                     data["ncb"] = (old.get("ncb", "") if old.get("nc") else me["name"]) if data.get("nc") else ""
                     # 보류한 사람: 처음 보류한 사람을 지킨다
                     data["hb"] = "" if data.get("st") != "hold" else (back.get("hb") or back.get("who", "")) if back else (old.get("hb") or old.get("who", "")) if old.get("st") == "hold" else me["name"]
