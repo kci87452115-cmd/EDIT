@@ -416,7 +416,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "hb", "ht") and a.get(k) != b.get(k)
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "hb", "ht", "xb") and a.get(k) != b.get(k)
                                                 and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
@@ -533,11 +533,19 @@ def last_data(c, i):
 
 def undone(c, i, was, data):
     """승인이나 보류가 풀린 기사를 [되돌리기]로 그대로 돌려놓는 것이면 풀리기 직전 판, 아니면 {}. 승인자와 보류한 사람을 지키는 데 쓴다"""
-    if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold"):
+    if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold", "out"):
         return {}
     p = last_data(c, i)
-    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "as", "memo", "deep", "cand", "cby", "nc", "ncb"}
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb"}
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
+
+
+def in_months(c, a):
+    """대상 월의 기사이거나, 시각이나 대상 월을 몰라 판단할 수 없으면 True"""
+    r = c.execute("SELECT v FROM meta WHERE k='set.mon'").fetchone()
+    mon = re.findall(r"\d{4}-\d\d", json.loads(r[0]) if r and r[0] else "")
+    t = str(a.get("time", ""))
+    return not mon or not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", t) or t[:7] in mon
 
 
 def allowed(c, me, i, was, old, data):
@@ -553,6 +561,10 @@ def allowed(c, me, i, was, old, data):
             return False                       # 심층선별만 있으면 후보 추천과 빼기만
     if data is None:
         return True
+    if data.get("st") == "out" and old.get("st") != "out" and in_months(c, data):
+        return False                           # 제외는 시각이 대상 월 밖인 기사만. 건수를 맞추려고 빼는 일을 막는다
+    if old.get("st") == "out" and data.get("st") != "out" and "admin" not in roles and old.get("xb") != me["name"]:
+        return False                           # 다시 넣기는 제외한 사람과 프로젝트 관리자만
     if data.get("st") == "ok" and "review" not in roles and old.get("st") != "ok":
         return False                           # 승인은 일반검수 권한이 있어야 한다
     if me["name"] and data.get("deep") and not old.get("deep"):
@@ -601,6 +613,7 @@ def store(req, me):
                         had = {x.get("k"): x.get("w", "") for x in old.get("kp") or []}
                         data["kp"] = [{"k": str(x.get("k"))[:60], "w": had.get(x.get("k"), me["name"]), "at": x.get("at", 0)} for x in data["kp"][:60]]
                     data["ncb"] = (old.get("ncb", "") if old.get("nc") else me["name"]) if data.get("nc") else ""
+                    data["xb"] = "" if data.get("st") != "out" else back.get("xb", "") if back else old.get("xb", "") if old.get("st") == "out" else me["name"]
                     # 보류한 사람: 처음 보류한 사람을 지킨다
                     data["hb"] = "" if data.get("st") != "hold" else (back.get("hb") or back.get("who", "")) if back else (old.get("hb") or old.get("who", "")) if old.get("st") == "hold" else me["name"]
                     if data.get("st") != "ok":
