@@ -260,7 +260,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "hb", "ht") and a.get(k) != b.get(k)
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "hb", "ht") and a.get(k) != b.get(k)
                                                 and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
@@ -308,7 +308,8 @@ def state(since, me):
             return {"rev": rev, "reload": True, "arts": [], "meta": {}, "evals": []}
         arts = [row(r) for r in c.execute("SELECT id,ver,data FROM art WHERE ver>? ORDER BY rowid", (since,))]
         meta = {k: json.loads(v) for k, v in c.execute("SELECT k,v FROM meta WHERE ver>?", (since,))}
-        evals = evals_for(c, me, "WHERE ver>?", (since,))
+        # 다른 창에서 내 평가를 저장했으면, 가려져 있던 그 기사의 다른 평가도 함께 보낸다
+        evals = evals_for(c, me, "WHERE ver>? OR id IN (SELECT id FROM ev WHERE who=? AND ver>?)", (since, me["name"], since))
         return {"rev": rev, "arts": arts, "meta": meta, "evals": evals}
     finally:
         c.close()
@@ -376,7 +377,7 @@ def undone(c, i, was, data):
     if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold"):
         return {}
     p = last_data(c, i)
-    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "as", "memo", "deep", "cand", "cby"}
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "as", "memo", "deep", "cand", "cby", "nc", "ncb"}
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
 
 
@@ -389,8 +390,8 @@ def allowed(c, me, i, was, old, data):
             return False
         if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
             return False                       # 추천 취소는 추천한 사람과 관리자만
-        if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "at", "who", "by", "bat"}):
-            return False                       # 심층선별만 있으면 후보 추천만
+        if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "nc", "ncb", "at", "who", "by", "bat"}):
+            return False                       # 심층선별만 있으면 후보 추천과 빼기만
     if data is None:
         return True
     if data.get("st") == "ok" and "review" not in roles and old.get("st") != "ok":
@@ -432,11 +433,12 @@ def store(req, me):
                     no += 1
                     continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
-                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby")):
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb")):
                         data["who"] = me["name"]
                     elif old:
                         data["who"] = old.get("who", "")
                     data["cby"] = (old.get("cby", "") if old.get("cand") else me["name"]) if data.get("cand") else ""
+                    data["ncb"] = (old.get("ncb", "") if old.get("nc") else me["name"]) if data.get("nc") else ""
                     # 보류한 사람: 처음 보류한 사람을 지킨다
                     data["hb"] = "" if data.get("st") != "hold" else (back.get("hb") or back.get("who", "")) if back else (old.get("hb") or old.get("who", "")) if old.get("st") == "hold" else me["name"]
                     if data.get("st") != "ok":
