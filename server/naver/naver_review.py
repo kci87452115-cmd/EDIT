@@ -206,7 +206,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig") and a.get(k) != b.get(k)]
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat") and a.get(k) != b.get(k)]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
         return out
@@ -288,8 +288,18 @@ def store(req, me):
                     was = json.loads(cur[2]) if cur and cur[2] else None
                     if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as"):
                         raise Denied
-                if me["name"] and data is not None and not (cur and cur[2] and json.loads(cur[2]) == data):
-                    data["who"] = me["name"]
+                if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
+                    old = json.loads(cur[2]) if cur and cur[2] else {}
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at")):
+                        data["who"] = me["name"]
+                    elif old:
+                        data["who"] = old.get("who", "")
+                    if data.get("st") != "ok":
+                        data["by"] = ""
+                    elif old.get("st") != "ok":
+                        data["by"] = me["name"]
+                    else:                                # 이미 승인된 기사는 담당이나 심층보도 표시가 바뀌어도 승인자를 지킨다
+                        data["by"] = old.get("by") or old.get("who", "")
                 if cur and cur[2]:         # 고치기 전 판을 남긴다 (같은 사람이 이어서 고치면 10분에 한 번)
                     last = c.execute("SELECT at,who FROM hist WHERE id=? ORDER BY at DESC LIMIT 1", (i,)).fetchone()
                     if data is None or not last or last[1] != who or now - last[0] > 600:
