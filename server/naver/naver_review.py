@@ -40,6 +40,7 @@ FAILS = {}
 # 예전 설치는 {"secret", "salt", "hash"} 공용 비밀번호 하나. 관리자를 만들면 그때부터 계정 방식으로 바뀐다.
 NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
 CAN = {"site": ("site", "admin", "review"), "admin": ("review",)}      # 누가 어떤 계정을 다룰 수 있나
+INIT = "12345678"                          # 검수자의 초기 비밀번호 (처음 들어올 때 반드시 바꾼다). 관리자 계정에는 쓰지 않는다
 ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
 AUTH_LOCK = threading.RLock()
 
@@ -176,14 +177,14 @@ def user_op(me, req):
         u, pw = us[name], None
         if op in ("off", "role") and name == me["name"]:
             return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 사이트 관리자에게 부탁하세요."}
-        if op in ("add", "reset"):
-            pw = "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
+        if op == "role":
+            u["role"] = role
+        if op in ("add", "reset") or op == "role" and u["tmp"] and role != "review":     # 초기 비밀번호인 채로 관리자가 되지 않게
+            pw = INIT if u["role"] == "review" else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
             u.update(new_pw(pw), tmp=True)
         elif op in ("off", "on"):
             u["on"] = op == "on"
-        elif op == "role":
-            u["role"] = role
-        else:
+        elif op != "role":
             return 400, {"error": "잘못된 요청"}
         if op != "add":
             u["ver"] += 1                      # 이미 들어와 있던 화면은 바로 로그아웃된다
@@ -462,6 +463,8 @@ class H(BaseHTTPRequestHandler):
             return self.out(400, {"error": "공용 비밀번호는 녹음 PC 터미널에서 바꿉니다."})
         if len(new) < 8 or len(new) > 200:
             return self.out(400, {"error": "새 비밀번호는 8자 이상이어야 합니다."})
+        if new == INIT:
+            return self.out(400, {"error": "초기 비밀번호는 계속 쓸 수 없습니다. 다른 비밀번호로 정해 주세요."})
         if self.tries(me["name"]):
             return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
         with AUTH_LOCK:
