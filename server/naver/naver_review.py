@@ -2,11 +2,12 @@
 """네이버 입점 검수실 — 녹음 PC에서 도는 작은 웹 서버 (파이썬 기본 기능만 사용)
 
   python3 naver_review.py            서버 실행 (127.0.0.1:8091, nginx 가 /naver/ 로 연결)
-  python3 naver_review.py password   TF 공용 비밀번호 정하기 / 바꾸기 (바꾸면 모두 다시 로그인)
+  python3 naver_review.py admin      관리자 만들기 / 관리자 비밀번호 다시 정하기 (검수자는 관리자가 웹에서 추가)
 
 자료: ~/naver-review/review.db   매일 사본: ~/naver-review/backup/ (최근 14개)
 기사마다 판 번호를 두어, 두 사람이 같은 기사를 고치면 먼저 저장한 쪽을 덮어쓰지 않는다.
 """
+import base64
 import getpass
 import glob
 import hashlib
@@ -33,48 +34,158 @@ LOCK = threading.Lock()
 FAILS = {}
 
 
-# ------------------------------------------------------------ 비밀번호
+# ------------------------------------------------------------ 계정
+# auth.json = {"secret", "users": {이름: {role, salt, hash, on, ver, tmp, last}}}
+# 예전 설치는 {"secret", "salt", "hash"} 공용 비밀번호 하나. 관리자를 만들면 그때부터 계정 방식으로 바뀐다.
+NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
+ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
+AUTH_LOCK = threading.RLock()
+
+
 def pw_hash(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 300_000).hex()
 
 
-def set_password():
+def new_pw(pw):
+    salt = secrets.token_hex(16)
+    return {"salt": salt, "hash": pw_hash(pw, salt)}
+
+
+def auth():
+    with open(AUTH, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write_auth(d):
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    fd = os.open(AUTH + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(AUTH + ".tmp", AUTH)
+
+
+def make_admin(name, pw):
+    with AUTH_LOCK:
+        try:
+            d = auth()
+        except (OSError, ValueError):
+            d = {}
+        first = "users" not in d
+        d = {"secret": secrets.token_hex(32) if first or "secret" not in d else d["secret"], "users": d.get("users", {})}
+        old = d["users"].get(name, {})
+        d["users"][name] = {"role": "admin", "on": True, "ver": old.get("ver", 0) + 1, "tmp": False, "last": old.get("last", 0), **new_pw(pw)}
+        write_auth(d)
+
+
+def ask_admin():
     while True:
-        a = getpass.getpass("검수실 비밀번호 (8자 이상): ")
+        name = input("관리자 이름: ").strip()
+        if NAME.fullmatch(name):
+            break
+        print("한글, 영문, 숫자로 20자까지 적어 주세요.")
+    while True:
+        a = getpass.getpass("관리자 비밀번호 (8자 이상): ")
         if len(a) < 8:
             print("8자 이상으로 정해 주세요.")
         elif a != getpass.getpass("한 번 더: "):
             print("두 번 넣은 값이 다릅니다.")
         else:
             break
-    write_auth(a)
-    print("비밀번호를 정했습니다.")
+    make_admin(name, a)
+    print(f"관리자 '{name}'을(를) 만들었습니다. 검수자는 웹의 '관리' 메뉴에서 추가하세요.")
 
 
-def write_auth(pw):
-    os.makedirs(HOME, mode=0o700, exist_ok=True)
-    salt = secrets.token_hex(16)
-    fd = os.open(AUTH + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump({"salt": salt, "hash": pw_hash(pw, salt), "secret": secrets.token_hex(32)}, f)
-    os.replace(AUTH + ".tmp", AUTH)
+def token(d, name, exp):
+    u = d["users"][name]["ver"] if "users" in d else 0
+    body = base64.urlsafe_b64encode(json.dumps([name, exp, u], ensure_ascii=False).encode()).decode().rstrip("=")
+    return body + "." + hmac.new(bytes.fromhex(d["secret"]), body.encode(), "sha256").hexdigest()
 
 
-def auth():
-    with open(AUTH) as f:
-        return json.load(f)
-
-
-def sign(exp):
-    return hmac.new(bytes.fromhex(auth()["secret"]), str(exp).encode(), "sha256").hexdigest()
-
-
-def logged_in(cookie):
-    m = re.search(r"(?:^|;\s*)nrv=(\d{1,12})\.([0-9a-f]{64})(?:;|$)", cookie or "")
+def session(cookie):
+    """로그인한 사람 {"name", "role", "tmp"} 또는 None. role: admin 관리자, review 검수자, shared 예전 공용 비밀번호"""
+    m = re.search(r"(?:^|;\s*)nrv=([A-Za-z0-9_-]{4,400})\.([0-9a-f]{64})(?:;|$)", cookie or "")
+    if not m:
+        return None
     try:
-        return bool(m) and int(m[1]) > time.time() and hmac.compare_digest(m[2], sign(int(m[1])))
-    except (OSError, ValueError, KeyError):
-        return False
+        d = auth()
+        if not hmac.compare_digest(m[2], hmac.new(bytes.fromhex(d["secret"]), m[1].encode(), "sha256").hexdigest()):
+            return None
+        name, exp, ver = json.loads(base64.urlsafe_b64decode(m[1] + "=" * (-len(m[1]) % 4)))
+        if exp < time.time():
+            return None
+        if "users" not in d:
+            return {"name": "", "role": "shared", "tmp": False}
+        u = d["users"].get(name)
+        return {"name": name, "role": u["role"], "tmp": u["tmp"]} if u and u["on"] and u["ver"] == ver else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def mode():
+    try:
+        return "users" if "users" in auth() else "shared"
+    except (OSError, ValueError):
+        return "users"
+
+
+def people():
+    return [{"name": n, "role": u["role"]} for n, u in auth().get("users", {}).items() if u["on"]]
+
+
+def user_op(me, req):
+    """관리자만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
+    op, name = req.get("op"), str(req.get("name") or "").strip()
+    with AUTH_LOCK:
+        d = auth()
+        us = d["users"]
+        if op == "add":
+            if not NAME.fullmatch(name):
+                return 400, {"error": "이름은 한글, 영문, 숫자로 20자까지 적어 주세요."}
+            if name in us:
+                return 400, {"error": "같은 이름이 이미 있습니다. 동명이인이면 이름 뒤에 부서를 붙여 주세요."}
+            if len(us) >= 100:
+                return 400, {"error": "계정은 100개까지 만들 수 있습니다."}
+            us[name] = {"role": "admin" if req.get("role") == "admin" else "review", "on": True, "ver": 1, "tmp": True, "last": 0}
+        elif name not in us:
+            return 404, {"error": "없는 이름입니다."}
+        u, pw = us[name], None
+        if op in ("off", "role") and name == me["name"]:
+            return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 관리자에게 부탁하세요."}
+        if op in ("add", "reset"):
+            pw = "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
+            u.update(new_pw(pw), tmp=True)
+        elif op in ("off", "on"):
+            u["on"] = op == "on"
+        elif op == "role":
+            u["role"] = "admin" if u["role"] == "review" else "review"
+        else:
+            return 400, {"error": "잘못된 요청"}
+        if op != "add":
+            u["ver"] += 1                      # 이미 들어와 있던 화면은 바로 로그아웃된다
+        write_auth(d)
+    return 200, {"ok": True, "password": pw, "users": user_list()}
+
+
+def user_list():
+    return [{"name": n, "role": u["role"], "on": u["on"], "tmp": u["tmp"], "last": u.get("last", 0)} for n, u in auth()["users"].items()]
+
+
+def history(limit=200):
+    """최근 바뀐 기록: 누가 언제 어느 기사의 무엇을 (같은 사람이 이어서 고친 것은 10분씩 묶임)"""
+    c = connect()
+    try:
+        rows = c.execute("SELECT rowid,id,at,who,data FROM hist ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for rid, i, at, who, data in rows:
+            nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
+                or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
+            a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig") and a.get(k) != b.get(k)]
+            out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
+                        "st": b.get("st") if b and a.get("st") != b.get("st") else None})
+        return out
+    finally:
+        c.close()
 
 
 # ------------------------------------------------------------ 자료
@@ -119,10 +230,18 @@ def state(since):
         c.close()
 
 
-def store(req):
-    arts, meta, who = req.get("arts") or [], req.get("meta") or {}, str(req.get("who") or "")[:40]
+class Denied(Exception):
+    pass
+
+
+def store(req, me):
+    arts, meta = req.get("arts") or [], req.get("meta") or {}
+    who = me["name"] or str(req.get("who") or "")[:40]
+    review = me["role"] == "review"            # 검수자는 이미 있는 기사만 고칠 수 있다
     if not isinstance(arts, list) or not isinstance(meta, dict):
         raise ValueError("형식 오류")
+    if review and (len(arts) > 50 or any(str(k).startswith("set.") for k in meta)):
+        raise Denied
     now, ok, bad = int(time.time()), [], []
     with LOCK:
         c = connect()
@@ -137,6 +256,12 @@ def store(req):
                 if cur and cur[1] != base and not (cur[2] is None and base == 0):
                     bad.append(row(cur))
                     continue
+                if review:
+                    was = json.loads(cur[2]) if cur and cur[2] else None
+                    if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as"):
+                        raise Denied
+                if me["name"] and data is not None and not (cur and cur[2] and json.loads(cur[2]) == data):
+                    data["who"] = me["name"]
                 if cur and cur[2]:         # 고치기 전 판을 남긴다 (같은 사람이 이어서 고치면 10분에 한 번)
                     last = c.execute("SELECT at,who FROM hist WHERE id=? ORDER BY at DESC LIMIT 1", (i,)).fetchone()
                     if data is None or not last or last[1] != who or now - last[0] > 600:
@@ -216,10 +341,16 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, f), "rb") as h:
                 return self.out(200, h.read(), kind)
         if name == "api/state":
-            if not logged_in(self.headers.get("Cookie")):
-                return self.out(401, {"app": "naver-review", "error": "로그인"})
+            me = session(self.headers.get("Cookie"))
+            if not me or me["tmp"]:
+                return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else ""})
             m = re.search(r"(?:^|&)since=(\d{1,12})(?:&|$)", q)
-            return self.out(200, {"app": "naver-review", **state(int(m[1]) if m else 0)})
+            return self.out(200, {"app": "naver-review", "mode": mode(), "me": me, "people": people(), **state(int(m[1]) if m else 0)})
+        if name in ("api/users", "api/hist"):
+            me = session(self.headers.get("Cookie"))
+            if not me or me["tmp"] or me["role"] != "admin":
+                return self.out(403, {"error": "관리자만 볼 수 있습니다."})
+            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history()})
         self.out(404, {"error": "없는 주소"})
 
     def do_POST(self):
@@ -230,18 +361,30 @@ class H(BaseHTTPRequestHandler):
         if not 0 < n <= MAX_BODY or self.headers.get("X-Naver-Review") != "1":
             self.close_connection = True
             return self.out(400, {"error": "잘못된 요청"})
-        if self.path != "/api/login" and not logged_in(self.headers.get("Cookie")):
+        me = session(self.headers.get("Cookie"))
+        if self.path not in ("/api/login", "/api/logout") and (not me or me["tmp"] and self.path != "/api/password"):
             self.close_connection = True
             return self.out(401, {"error": "로그인"})
-        if self.path == "/api/login" and n > 4096:
+        if self.path == "/api/users" and me["role"] != "admin":
+            self.close_connection = True
+            return self.out(403, {"error": "관리자만 할 수 있습니다."})
+        if self.path != "/api/save" and n > 4096:
             self.close_connection = True
             return self.out(400, {"error": "잘못된 요청"})
         try:
             req = json.loads(self.rfile.read(n))
             if self.path == "/api/login":
-                return self.login(str(req.get("password") or ""))
+                return self.login(str(req.get("name") or "").strip(), str(req.get("password") or ""))
             if self.path == "/api/save":
-                return self.out(200, store(req))
+                return self.out(200, store(req, me))
+            if self.path == "/api/users":
+                return self.out(*user_op(me, req))
+            if self.path == "/api/password":
+                return self.password(me, str(req.get("old") or ""), str(req.get("new") or ""))
+            if self.path == "/api/logout":
+                return self.out(200, {"ok": True}, extra=[("Set-Cookie", "nrv=; Path=/naver/; Max-Age=0; HttpOnly; SameSite=Strict")])
+        except Denied:
+            return self.out(403, {"error": "검수자는 할 수 없는 일입니다. 관리자에게 부탁하세요."})
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.out(400, {"error": "잘못된 요청"})
         except (OSError, sqlite3.Error) as exc:
@@ -249,29 +392,70 @@ class H(BaseHTTPRequestHandler):
             return self.out(500, {"error": "서버 오류"})
         self.out(404, {"error": "없는 주소"})
 
-    def login(self, pw):
+    def cookie(self, d, name):
+        exp = int(time.time()) + DAYS * 86400
+        return ("Set-Cookie", f"nrv={token(d, name, exp)}; Path=/naver/; Max-Age={DAYS * 86400}; HttpOnly; SameSite=Strict")
+
+    def tries(self, name, limit=10):
+        """10분 안에 틀린 횟수를 세고, 넘으면 True"""
         ip, now = self.headers.get("X-Real-IP") or self.client_address[0], time.time()
         with LOCK:
-            rec = [t for t in FAILS.get(ip, []) if now - t < 600]
-            FAILS[ip] = rec
-            if len(rec) >= 10:
-                return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
-            rec.append(now)
-        a = auth()
-        if not hmac.compare_digest(pw_hash(pw, a["salt"]), a["hash"]):
-            return self.out(403, {"error": "비밀번호가 다릅니다."})
+            for k in [k for k, v in FAILS.items() if now - v[-1] > 600]:
+                del FAILS[k]
+            rec = [x for x in FAILS.get((ip, name), []) if now - x < 600]
+            tot = sum(len(v) for k, v in FAILS.items() if k[0] == ip)
+            if len(rec) >= limit or tot >= 60:
+                return True
+            FAILS[(ip, name)] = rec + [now]
+        return False
+
+    def cleared(self, name):
         with LOCK:
-            FAILS.pop(ip, None)
-        exp = int(now) + DAYS * 86400
-        self.out(200, {"ok": True}, extra=[("Set-Cookie", f"nrv={exp}.{sign(exp)}; Path=/naver/; Max-Age={DAYS * 86400}; HttpOnly; SameSite=Strict")])
+            FAILS.pop((self.headers.get("X-Real-IP") or self.client_address[0], name), None)
+
+    def login(self, name, pw):
+        d = auth()
+        users = "users" in d
+        if self.tries(name[:40] if users else ""):
+            return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
+        u = d["users"].get(name) if users else d
+        good = hmac.compare_digest(pw_hash(pw, u["salt"] if u else "00" * 16), u["hash"] if u else "0" * 64)
+        if not good or users and not u["on"]:
+            return self.out(403, {"error": "이름이나 비밀번호가 다릅니다." if users else "비밀번호가 다릅니다."})
+        self.cleared(name[:40] if users else "")
+        if users:
+            with AUTH_LOCK:
+                d = auth()
+                d["users"][name]["last"] = int(time.time())
+                write_auth(d)
+        self.out(200, {"ok": True, "must": bool(users and u["tmp"])}, extra=[self.cookie(d, name)])
+
+    def password(self, me, old, new):
+        if me["role"] == "shared":
+            return self.out(400, {"error": "공용 비밀번호는 녹음 PC 터미널에서 바꿉니다."})
+        if len(new) < 8 or len(new) > 200:
+            return self.out(400, {"error": "새 비밀번호는 8자 이상이어야 합니다."})
+        if self.tries(me["name"]):
+            return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
+        with AUTH_LOCK:
+            d = auth()
+            u = d["users"][me["name"]]
+            if not hmac.compare_digest(pw_hash(old, u["salt"]), u["hash"]):
+                return self.out(403, {"error": "지금 비밀번호가 다릅니다."})
+            if old == new:
+                return self.out(400, {"error": "지금과 다른 비밀번호로 정해 주세요."})
+            u.update(new_pw(new), tmp=False, ver=u["ver"] + 1)
+            write_auth(d)
+        self.cleared(me["name"])
+        self.out(200, {"ok": True}, extra=[self.cookie(d, me["name"])])
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["password"]:
-        set_password()
+    if sys.argv[1:] in (["admin"], ["password"]):
+        ask_admin()
         sys.exit()
     if not os.path.exists(AUTH):
-        sys.exit("비밀번호가 없습니다: python3 naver_review.py password")
+        sys.exit("관리자가 없습니다: python3 naver_review.py admin")
     init_db()
     for fn in (backup_loop, watch_loop):
         threading.Thread(target=fn, daemon=True).start()

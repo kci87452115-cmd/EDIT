@@ -4,7 +4,9 @@
 
 - **설치 (메인 녹음 PC에서 한 번):** `cd ~/edit && git pull && bash server/naver/install.sh`
 - **업데이트:** GitHub에 올리면 녹음 PC가 1시간 안에 받아 적용합니다. 바로 받으려면 `cd ~/edit && git pull`
-- **비밀번호 바꾸기:** `python3 ~/edit/server/naver/naver_review.py password` (모두 다시 로그인)
+- **관리자 만들기 / 관리자 비밀번호 다시 정하기:** `python3 ~/edit/server/naver/naver_review.py admin`
+- **검수자 추가:** 관리자로 들어가 `관리` 메뉴에서 추가합니다. 임시 비밀번호는 한 번만 보이고, 검수자가 처음 들어올 때 바꿉니다.
+- **권한:** 검수자는 있는 기사만 고치고 승인합니다. 불러오기, 설정, 담당 나누기, 제출본 저장은 관리자만 합니다.
 - **끄기:** `bash ~/edit/server/naver/install.sh remove` (자료는 남음)
 - **자료:** `~/naver-review/review.db`, 매일 사본 14개는 `~/naver-review/backup/`. 최근 사본은 기존 설정 백업 zip에도 들어갑니다.
 - **붙은 글자 찾기:** `words.txt`는 기사에 자주 나오는 낱말 목록입니다. 두 낱말이 붙어 있는지 볼 때만 씁니다.
