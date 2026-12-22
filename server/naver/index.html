@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#14201f);--ink:light-dark(#26383a,#e3ecea);--mute:light-dark(#5a6d6e,#a3b5b3);--line:light-dark(#d5dfdd,#34474a);--acc:light-dark(#2f7176,#7fc0bf);--warn:light-dark(#8a5a1c,#e2b877);--wash:light-dark(#edf4f2,#1f3231);--band:light-dark(#356468,#20403f);--ok:light-dark(#2f6a6f,#8fcac8);--okt:light-dark(#fff,#14201f);--field:light-dark(#fff,#1a2928)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14201f);--ink:light-dark(#26383a,#e3ecea);--mute:light-dark(#5a6d6e,#a3b5b3);--line:light-dark(#d5dfdd,#34474a);--acc:light-dark(#2f7176,#7fc0bf);--warn:light-dark(#8a5a1c,#e2b877);--mk:light-dark(#f8e2b8,#614718);--mq:light-dark(#d3e8e6,#2c5557);--wash:light-dark(#edf4f2,#1f3231);--band:light-dark(#356468,#20403f);--ok:light-dark(#2f6a6f,#8fcac8);--okt:light-dark(#fff,#14201f);--field:light-dark(#fff,#1a2928)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html{scroll-padding-top:60px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'IBM Plex Sans KR','Malgun Gothic',sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
@@ -52,6 +52,15 @@ main{padding-block:24px 64px}#toast{position:fixed;left:16px;right:16px;bottom:1
 #diff{border:1px solid var(--line);padding:12px;line-height:1.8;max-height:300px;overflow:auto;white-space:pre-wrap}del{color:var(--warn);text-decoration-thickness:2px}ins{background:var(--wash);text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:4px}
 .act{position:sticky;bottom:0;background:var(--bg);padding-block:12px;border-top:1px solid var(--line);margin-top:14px}
 @media(max-width:800px){.desk{grid-template-columns:minmax(0,1fr)}#list{max-height:280px}.meta{grid-template-columns:1fr 1fr}}
+</style>
+<style>
+.n{display:inline-block;min-width:22px;padding:0 6px;margin-right:6px;border-radius:11px;background:var(--warn);color:var(--bg);font-size:13px;font-weight:700;line-height:22px;text-align:center}.n.q{background:var(--acc)}
+.tag{display:inline-block;margin-left:6px;color:var(--warn);font-weight:700}.tag.q,.tag.done{color:var(--acc)}.tag.done{font-weight:500}.tag .n{margin-right:4px}
+.fe{border:2px solid var(--warn)!important;background:var(--mk)}.fq{border:2px solid var(--acc)!important;background:var(--mq)}
+.bx{position:relative;background:var(--field);border-radius:4px}.bx textarea{position:relative;display:block;background:none!important;overflow:hidden;resize:none}
+#bk{position:absolute;inset:0;padding:8px 10px;border:1px solid transparent;font-size:16px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;color:transparent;overflow:hidden}.bx:has(.fe) #bk,.bx:has(.fq) #bk{border-width:2px}
+mark{background:var(--mk);color:transparent;border-radius:2px;box-shadow:0 2px 0 var(--warn)}mark.q{background:var(--mq);box-shadow:0 2px 0 var(--acc)}
+.key{font-size:14px;color:var(--mute);margin:6px 0 0}.key mark{color:var(--ink);padding:0 6px}.iss li[data-go]{cursor:pointer}
 </style>
 <section id="v-review"><h2 class="vh">기사 검수</h2>
 <div class="row tools"><span class="btn">기사 엑셀 불러오기<input type="file" id="x-in" multiple accept=".xlsx,.xls,.csv" aria-label="기사 엑셀 불러오기"></span><button id="b-fix">확실한 오류 한꺼번에 고치기</button><button id="b-undo" disabled>되돌리기</button><button id="b-res">내 검수 결과 저장</button><span class="btn">검수 결과 합치기<input type="file" id="r-in" multiple accept=".json" aria-label="검수 결과 합치기"></span></div>
@@ -104,7 +113,7 @@ const sample=()=>{const L=[
 ['900104','2026-04-21 19:55:00',h+', '+b,'사회','빈집 천 채, 관리는 왜 멈췄나',Array.from({length:4},(_,i)=>['빈집이 늘어난 골목을 취재진이 한 달 동안 살펴봤습니다.','집주인은 "철거 비용이 부담스럽다"고 말했습니다.','구청 담당자는 "예산이 모자라 순서를 정해 처리한다"고 해명했습니다.','전문가는 "소유자를 찾는 절차부터 줄여야 한다"고 지적했습니다.','이웃 도시는 빈집을 공공 임대로 바꿨습니다.'][i]).join('\n')+'\n이웃 도시는 빈집을 공공 임대로 바꿨습니다.\n사업 첫해에는 신청이 적었습니다.\n시는 집주인을 직접 찾아가 설득했습니다.\n이듬해부터 신청이 늘었습니다.\n취재진은 두 도시의 절차를 비교했습니다.\n우리 지역은 소유자 확인에만 여섯 달이 걸렸습니다.\n담당 인력은 두 명뿐이었습니다.\n주민들은 여름마다 악취를 호소합니다.\n주민 대표는 "신고해도 답이 늦다"고 말했습니다.\n시의회는 조례를 고치겠다고 밝혔습니다.\n개정안은 다음 회기에 다뤄집니다.',{vid:'Y',deep:1}],
 ['900201','2026-07-02 08:05:00',s,'경제','전통시장 냉방비 지원 시작','시장 상인들이 냉방비를 지원받게 됐습니다.\n신청은 이달 말까지입니다.',{group:''}],
 ['900202','2026-07-02 12:10:00',s,'경제','전통시장, 냉방비 지원 받는다','시장 상인들이 냉방비를 지원받게 됐습니다.\n신청은 이달 말까지입니다.',{}],
-['900203','2026-07-11 20:00:00',b,'정치','시의회, 폭염 대책 조례 논의','◀ 앵커 ▶\n시의회가 폭염 대책 조례를 논의했습니다.\n◀ 리포트 ▶\n의원들은 쉼터 운영 시간을 늘리는 데 뜻을 모았습니다.\n엠비씨뉴스 이바다입니다.',{}],
+['900203','2026-07-11 20:00:00',b,'정치','시의회, 폭염 대책 조례 논의','◀ 앵커 ▶\n시의회가 폭염 대책 조례를 논의했습니다.\n◀ 리포트 ▶\n의원들은 쉼터 운영 시간을 늘리는 데 뜻을 모았습니다.\n엠비씨뉴스 이바다입니다.',{emails:'bada@example.com'}],
 ['900204','2026-07-19 08:20:00',h,'사회','폭염 쉼터 밤에도 문 연다','폭염 쉼터가 밤 9시까지 문을 엽니다.\n이용자는 신분증 없이 들어갈 수 있습니다.',{vid:'Y',emails:'haneul@example.com'}],
 ['900301','2026-09-30 21:40:00',s,'생활/문화','가을 정원 산책길 개방','가을 정원이 문을 열었습니다.\n입장료는 없습니다.',{vid:'Y'}],
 ['900302','2026-10-06 08:00:00',h,'경제','청년 창업 공간 열 곳 추가','청년 창업 공간이 열 곳 더 생깁니다.\n입주 기업은 임대료를 절반만 냅니다.',{vid:'Y',st:'ok'}],
@@ -113,7 +122,7 @@ const sample=()=>{const L=[
 return L.map(([id,time,n,cat,title,body,x])=>{const{st,deep,body2,...r}=x;if(body2)body+='\n책방 주인은 "동네 사람이 다시 모이는 계기가 됐다"고 말했습니다.\n책방들은 가을에도 같은 행사를 열 계획입니다.\n참가비는 받지 않고, 아이들을 위한 그림책 읽기 시간도 따로 마련했습니다.';
 const a=mk({id,time,cat,title,body,names:n,emails:n.split(', ').map(M).join(', '),url:'https://example.com/news/'+id,...r});if(st){a.st=st;a.who='검수자 1'}a.deep=!!deep;return a})};
 const init=()=>({v:1,demo:true,arts:sample(),set:{mon:'2026-04, 2026-07, 2026-10',me:'검수자 1',rev:'검수자 1\n검수자 2\n검수자 3',ros:`${h}, ${M(h)}\n${b}, ${M(b)}\n${s}, ${M(s)}`,map:'',avg:'',deep:17},score:{A:5,B:6,C:5,D:4,E:8,F:5,G:1,H:2,I:2,J:1,K:0},docs:{},chk:{},plan:{}});
-let SV=null,S=init(),cur='900101',undo=[],X={},curT='',curCh=0,mine={},shown=100,tab='review';
+let SV=null,S=init(),cur='900203',undo=[],X={},curT='',curCh=0,mine={},shown=100,tab='review';
 
 /* 저장: 이 브라우저의 IndexedDB */
 const idb=new Promise(r=>{try{const q=indexedDB.open('cp-review',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
@@ -149,7 +158,7 @@ function check(){const R=roster(),ms=months(),cm=cmap(),ids={},sm=new Map();X={}
   if(a.vid==='N'&&/앵\s*커|리포트\s*▶/.test(a.body))w('방송 원고 같은데 영상이 N입니다','vid',`${a.body.split('\n').find(l=>/앵\s*커|리포트\s*▶/.test(l)).trim()} / 영상 N`,'홈페이지에 영상이 있으면 영상 Y');
   if(ids[a.id]>1)e('같은 기사 번호가 또 있습니다');
   const ss=[...new Set(sent(a.body).map(x=>x.replace(/\s|[.,"']/g,'')).filter(x=>x.length>5))],hit={};for(const x of ss)for(const o of sm.get(x)||[])hit[o]=(hit[o]||0)+1;
-  const top=Object.entries(hit).sort((p,q)=>q[1]-p[1])[0];if(top&&top[1]/ss.length>=.6)w(`먼저 나간 ${top[0]}번과 문장이 ${Math.round(top[1]/ss.length*100)}% 같습니다. 빼지 말고 자체 기사 집계에서 확인하세요`,'',sent(a.body).find(x=>(sm.get(x.replace(/\s|[.,"']/g,''))||[]).includes(top[0])));
+  const top=Object.entries(hit).sort((p,q)=>q[1]-p[1])[0];if(top&&top[1]/ss.length>=.6){w(`먼저 나간 ${top[0]}번과 문장이 ${Math.round(top[1]/ss.length*100)}% 같습니다. 빼지 말고 자체 기사 집계에서 확인하세요`,'',sent(a.body).find(x=>(sm.get(x.replace(/\s|[.,"']/g,''))||[]).includes(top[0]))),I.at(-1).s=new Set(ss.filter(x=>(sm.get(x)||[]).includes(top[0])))}
   for(const x of ss){if(!sm.has(x))sm.set(x,[]);sm.get(x).push(a.id)}
   X[a.id]=I}}
 const errs=a=>(X[a.id]||[]).filter(i=>i.e).length,ST={wait:'검수 전',ok:'승인',hold:'보류'};
@@ -170,16 +179,27 @@ const GUIDE=[[['앞뒤 공백','␣어린이보호구역의 신호등이 꺼졌�
 [['공개 시각 형식','2026.4.3 8:10','2026-04-03 08:10:00','홈페이지에 처음 공개한 시각을 적습니다.'],['대상 월이 아닌 기사','7월 목록에 2026-06-30 23:50:00 기사','6월이 대상이면 6월 목록으로 옮기기','시각이 틀렸는지 먼저 확인합니다. 시각을 꾸며 맞추면 안 됩니다.'],['통합 바이라인','뉴스팀','실제로 쓴 기자 이름','여러 명이 썼다면 이름을 모두 적습니다. 쓰지 않은 사람을 넣으면 안 됩니다.'],['영상 기사 표시','◀ 앵커 ▶가 있는 방송 원고인데 영상 N','기사 화면에 영상이 있으면 영상 Y','홈페이지에서 영상이 나오는지 보고 정합니다.'],['사진 기사 표시','본문이 여러 문장인데 사진 Y','사진 N','사진과 설명만 있는 기사만 Y입니다.'],['사진 설명','[사진=○○시 제공]\n가을 정원이 문을 열었습니다.','가을 정원이 문을 열었습니다.','부제목과 사진 설명은 본문에서 뺍니다.'],['겹치는 기사','아침 기사와 낮 기사의 문장이 거의 같음','둘 다 목록에 두고 메모 남기기','빼거나 지우지 않습니다. 앞으로 쓸 기사에서 새 취재를 더합니다.']],
 [['오탈자','시는 대책을 마련하기로 햇습니다.','시는 대책을 마련하기로 했습니다.','홈페이지 기사도 같은지 확인하고, 틀렸다면 홈페이지부터 고칩니다.'],['잘린 문장','주민들은 여름마다 악취를','원문에서 빠진 부분을 찾아 채우기','CMS에서 옮기다 잘렸을 수 있습니다. 짐작해서 채우지 마세요.'],['부제목이 섞인 본문','쉼터 40곳 운영… 밤 9시까지\n폭염 쉼터가 밤에도 문을 엽니다.','폭염 쉼터가 밤에도 문을 엽니다.','부제목은 문장이 끝나지 않는 경우가 많습니다.'],['엉뚱한 카테고리','시의회 조례 기사인데 사회','정치','이름은 맞아도 내용과 다르면 고칩니다.']]];
 const guideV=()=>GUIDE.forEach((L,i)=>$('g'+(i+1)).innerHTML=L.map(([n,b,a,w])=>`<article><h4>${E(n)}</h4>${exH(b,a)}<p>${E(w)}</p></article>`).join(''));
-const issHtml=a=>(mine[a.id]?`<li><span>다른 사람이 같은 곳(${Object.keys(mine[a.id]).map(k=>F[k]).join(', ')})을 먼저 고쳤습니다.</span><button data-mine="1">내가 쓴 것으로</button></li>`:'')+X[a.id].map((i,k)=>`<li class="${i.e?'':'q'}"><div>${i.e?'':'확인: '}${E(i.t)}${exH(i.b,i.a)}</div>${i.f?`<button data-fix="${i.f}">고치기</button>`:''}</li>`).join('');
+const fk=(a,i)=>{const m={sign:'body',brk:'body',mail:'emails',cat:'cat',pho:'pho',phob:'pho',vid:'vid',grp:'group',staff:'staff'}[i.f];if(m)return[m];if(i.f==='space')return[a.title!==a.title.trim()&&'title',a.body!==trimB(a.body)&&'body'].filter(Boolean);
+ for(const[r,k]of[[/^제목/,'title'],[/^본문|사진 설명|먼저 나간/,'body'],[/^시각|대상 월/,'time'],[/카테고리/,'cat'],[/^통합/,'group'],[/^상시/,'staff'],[/^영상/,'vid'],[/^사진/,'pho'],[/이메일/,'emails'],[/기자명|명단에/,'names']])if(r.test(i.t))return k==='group'&&a.group==='Y'?['names','group']:[k];return[]};
+/* 칸과 본문에 표시 */
+function paint(a){const by={};X[a.id].forEach((i,n)=>fk(a,i).forEach(k=>(by[k]=by[k]||[]).push([i,n+1])));
+ for(const k of KEYS){const f=$('f-'+k);if(!f)continue;const L=by[k]||[],er=L.some(([i])=>i.e),ch=a[k]!==a.orig[k];f.classList.toggle('fe',er);f.classList.toggle('fq',!er&&L.length>0);
+  document.querySelector(`label[for="f-${k}"]`).innerHTML=F[k]+(L.length?`<span class="tag ${er?'':'q'}">${L.map(([i,n])=>`<span class="n ${i.e?'':'q'}">${n}</span>`).join('')}${er?'고치기':'확인'}</span>`:ch?`<span class="tag done">고침${k==='title'||k==='body'?'':`, 원래 ${E(a.orig[k]||'빈칸')}`}</span>`:'')}
+ marks(a)}
+function marks(a){const I=X[a.id],du=I.find(i=>i.s)?.s,vq=I.some(i=>i.f==='vid'),m=(c,x)=>`<mark class="${c}">${E(x)}</mark>`,nz=x=>x.replace(/\s|[.,"']/g,'');
+ $('bk').innerHTML=a.body.split('\n').map(l=>{if(!l.trim())return m('',l||' ');if(l.match(SIGN))return m('',l);if(/^\s*[\[(<▲]?\s*사진\s*[=:]/.test(l)||(vq&&/앵\s*커|리포트\s*▶/.test(l))||(du&&sent(l).some(x=>du.has(nz(x)))))return m('q',l);
+  const[,p,c,z]=l.match(/^(\s*)([\s\S]*?)(\s*)$/);return(p?m('',p):'')+c.split(/([다요까]\.[ \t]+(?=\S))/).map((x,i)=>i%2?m('',x):E(x)).join('')+(z?m('',z):'')}).join('\n')+'\n';
+ const b=$('f-body');b.style.height='auto';b.style.height=Math.max(200,b.scrollHeight+4)+'px'}
+const issHtml=a=>(mine[a.id]?`<li><span>다른 사람이 같은 곳(${Object.keys(mine[a.id]).map(k=>F[k]).join(', ')})을 먼저 고쳤습니다.</span><button data-mine="1">내가 쓴 것으로</button></li>`:'')+X[a.id].map((i,k)=>`<li class="${i.e?'':'q'}" data-go="${fk(a,i)[0]||''}"><div><span class="n ${i.e?'':'q'}">${k+1}</span>${i.e?'':'확인: '}${E(i.t)}${exH(i.b,i.a)}</div>${i.f?`<button data-fix="${i.f}">고치기</button>`:''}</li>`).join('');
 const yn=(k,a)=>`<div><label for="f-${k}">${F[k]}</label><select id="f-${k}" data-k="${k}">${['','Y','N'].map(v=>`<option${v===a[k]?' selected':''}>${v}</option>`).join('')}</select></div>`;
 function editor(){curT=cur;const a=get();if(!a){$('ed').innerHTML='<p>왼쪽에서 기사를 고르세요.</p>';return}
  const inp=(k,c='')=>`<div class="${c}"><label for="f-${k}">${F[k]}</label><input id="f-${k}" data-k="${k}" value="${E(a[k])}"></div>`;
  $('ed').innerHTML=`<ul class="iss" id="iss">${issHtml(a)}</ul><label for="f-title">제목</label><input id="f-title" data-k="title" value="${E(a.title)}"><div class="meta">${inp('time','d')}<div><label for="f-cat">카테고리</label><select id="f-cat" data-k="cat">${[...new Set([a.cat,...CATS])].map(c=>`<option${c===a.cat?' selected':''}>${E(c)}</option>`).join('')}</select></div><div><label for="f-as2">담당</label><select id="f-as2"><option></option>${revs().map(r=>`<option${r===a.as?' selected':''}>${E(r)}</option>`).join('')}</select></div>${inp('names','d')}${inp('emails','d')}${yn('staff',a)}${yn('group',a)}${yn('vid',a)}${yn('pho',a)}</div>
- <label for="f-body">본문</label><textarea id="f-body" data-k="body">\n${E(a.body)}</textarea><h3>원본과 비교</h3><div id="diff">${diff(a.orig.body,a.body)}</div>
+ <label for="f-body">본문</label><div class="bx"><div id="bk" aria-hidden="true"></div><textarea id="f-body" data-k="body">\n${E(a.body)}</textarea></div><p class="key"><mark>고칠 곳</mark> <mark class="q">확인할 곳</mark></p><h3>원본과 비교</h3><div id="diff">${diff(a.orig.body,a.body)}</div>
  <label for="f-memo" style="margin-top:12px">검수 메모</label><input id="f-memo" value="${E(a.memo)}"><p class="s" style="margin-top:8px">${/^https:\/\//.test(a.url)?`<a href="${E(a.url)}" style="color:inherit">홈페이지 기사 열기</a> · `:''}기사 번호 ${E(a.id)}${a.who?` · 마지막 작업 ${E(a.who)}`:''}</p>
- <div class="row act"><button class="p" data-st="ok"${errs(a)?' disabled':''}>승인하고 다음</button><button data-st="hold">보류</button><button data-org="1">원본으로</button><span class="s" id="st">${ST[a.st]}${errs(a)?'. 고칠 것을 마쳐야 승인됩니다':''}</span></div>`}
+ <div class="row act"><button class="p" data-st="ok"${errs(a)?' disabled':''}>승인하고 다음</button><button data-st="hold">보류</button><button data-org="1">원본으로</button><span class="s" id="st">${ST[a.st]}${errs(a)?'. 고칠 것을 마쳐야 승인됩니다':''}</span></div>`;paint(a)}
 const revs=()=>S.set.rev.split('\n').map(x=>x.trim()).filter(Boolean);
-function soft(){check();const a=get();if(!a)return;$('iss').innerHTML=issHtml(a);$('diff').innerHTML=diff(a.orig.body,a.body);const o=document.querySelector('[data-st=ok]');o.disabled=!!errs(a);$('st').textContent=ST[a.st]+(errs(a)?'. 고칠 것을 마쳐야 승인됩니다':'');list();head();save()}
+function soft(){check();const a=get();if(!a)return;$('iss').innerHTML=issHtml(a);paint(a);$('diff').innerHTML=diff(a.orig.body,a.body);const o=document.querySelector('[data-st=ok]');o.disabled=!!errs(a);$('st').textContent=ST[a.st]+(errs(a)?'. 고칠 것을 마쳐야 승인됩니다':'');list();head();save()}
 const pct=(n,d)=>d?n/d*100:0;
 function monV(){const ms=months(),C=ms.map(m=>S.arts.filter(a=>a.time.startsWith(m))),td=(v,ok)=>`<td class="${ok?'':'bad'}">${v}${ok?'':' 부족'}</td>`;
  const rows=[['전체 기사',c=>`<td>${c.length}건</td>`],['영상 기사 120건 이상',c=>{const n=c.filter(a=>a.vid==='Y').length;return td(n+'건',n>=120)}],['영상 비율 30% 이상',c=>{const p=pct(c.filter(a=>a.vid==='Y').length,c.length);return td(p.toFixed(1)+'%',p>=30)}],...CATS.map(k=>[k+' 5% 이상',c=>{const p=pct(c.filter(a=>a.cat===k).length,c.length);return td(p.toFixed(1)+'%',p>=5)}]),['승인',c=>`<td>${c.filter(a=>a.st==='ok').length}건</td>`]];
@@ -203,7 +223,7 @@ const SET={mon:'s-mon',me:'s-me',rev:'s-rev',ros:'s-ros',map:'s-map',avg:'s-avg'
 function setV(){for(const k in SET)$(SET[k]).value=S.set[k]??''}
 const VW={guide:guideV,months:monV,deep:deepV,score:scoreV,plan:planV,setup:setV};
 function all(){check();const v=$('f-as').value;$('f-as').innerHTML='<option value="">모든 담당</option>'+revs().map(r=>`<option>${E(r)}</option>`).join('');$('f-as').value=revs().includes(v)?v:'';head();list();editor();VW[tab]?.();save()}
-function go(){const t=location.hash.slice(1);tab=$('v-'+t)?t:'review';for(const a of $('nav').children){const on=a.hash==='#'+tab;$('v-'+a.hash.slice(1)).hidden=!on;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')}VW[tab]?.()}
+function go(){const t=location.hash.slice(1);tab=$('v-'+t)?t:'review';for(const a of $('nav').children){const on=a.hash==='#'+tab;$('v-'+a.hash.slice(1)).hidden=!on;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')}VW[tab]?.();if(tab==='review'&&get()&&$('bk'))marks(get())}
 
 /* 파일 */
 const norm=x=>String(x??'').toLowerCase().replace(/[\s()_\-.·*]/g,''),pad=n=>String(n).padStart(2,'0');
@@ -227,8 +247,8 @@ function exportLog(){const r=[['기사 번호','항목','바꾸기 전','바꾼 
 /* 동작 */
 $('list').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.more){shown+=100;list();return}cur=t.dataset.id;list();editor();if(innerWidth<=800)$('ed').scrollIntoView()};
 for(const i of['q','f-st','f-as'])$(i).addEventListener('input',()=>{shown=100;list()});
-let ty,lastK='';$('ed').addEventListener('input',e=>{const a=get(),k=e.target.dataset.k;if(!a)return;if(k){if(lastK!==a.id+k){mark();lastK=a.id+k}change(a,k,e.target.value);clearTimeout(ty);ty=setTimeout(soft,250)}else if(e.target.id==='f-memo'){a.memo=e.target.value;a.at=Date.now();save()}else if(e.target.id==='f-as2'){a.as=e.target.value;list();save()}});
-$('ed').onclick=e=>{const t=e.target.closest('button'),a=get();if(!t||!a)return;clearTimeout(ty);lastK='';if(t.dataset.mine){mark();for(const[k,v]of Object.entries(mine[a.id]||{}))change(a,k,v);delete mine[a.id];all()}else if(t.dataset.fix){mark();apply(a,t.dataset.fix);all()}
+let ty,lastK='';$('ed').addEventListener('input',e=>{const a=get(),k=e.target.dataset.k;if(!a)return;if(k){if(lastK!==a.id+k){mark();lastK=a.id+k}change(a,k,e.target.value);if(k==='body')marks(a);clearTimeout(ty);ty=setTimeout(soft,250)}else if(e.target.id==='f-memo'){a.memo=e.target.value;a.at=Date.now();save()}else if(e.target.id==='f-as2'){a.as=e.target.value;list();save()}});
+$('ed').onclick=e=>{const t=e.target.closest('button'),a=get(),g=e.target.closest('[data-go]');if(!t&&g?.dataset.go){$('f-'+g.dataset.go).focus();$('f-'+g.dataset.go).scrollIntoView({block:'center'});return}if(!t||!a)return;clearTimeout(ty);lastK='';if(t.dataset.mine){mark();for(const[k,v]of Object.entries(mine[a.id]||{}))change(a,k,v);delete mine[a.id];all()}else if(t.dataset.fix){mark();apply(a,t.dataset.fix);all()}
  else if(t.dataset.org){mark();Object.assign(a,J(a.orig));a.st='wait';a.at=Date.now();a.who=S.set.me;all()}
  else if(t.dataset.st){check();if(t.dataset.st==='ok'&&errs(a)){soft();return}const L=filt(),i=L.indexOf(a);mark();a.st=t.dataset.st;a.who=S.set.me;a.at=Date.now();const n=[...L.slice(i+1),...L.slice(0,Math.max(i,0))].find(x=>x.st==='wait');if(a.st==='ok'){if(n)cur=n.id;else say('이 목록에는 검수할 기사가 더 없습니다.')}all();if(a.st==='ok'&&n)$('ed').scrollIntoView()}};
 $('b-fix').onclick=()=>{mark();let n=0;for(const a of S.arts){let c=0;for(const i of X[a.id])if(SAFE.includes(i.f))c|=apply(a,i.f);if(brk(a.body)!==a.body)c|=apply(a,'brk');n+=c}all();say(n?`기사 ${n}건에서 공백, 맺음말, 줄바꿈, 이메일 등을 고쳤습니다. 되돌리기로 취소할 수 있습니다.`:'한꺼번에 고칠 것이 없습니다.')};
@@ -243,8 +263,9 @@ $('v-plan').onchange=e=>{const d=e.target.dataset;if(d.p)S.plan[d.p]=e.target.ch
 for(const k in SET)$(SET[k]).onchange=e=>{mark();S.set[k]=e.target.value.trim();if(k==='me'&&SV)try{localStorage.setItem('cp-me',S.set.me)}catch{}all()};
 $('b-as').onclick=()=>{const r=revs();if(!r.length){say('검수자를 먼저 적으세요.');return}mark();S.arts.forEach((a,i)=>a.as=r[i%r.length]);all();say(`${S.arts.length}건을 ${r.length}명에게 나눴습니다.`)};
 $('b-fill').onclick=()=>{const k=$('s-fk').value,v=$('s-fv').value;mark();let n=0;for(const a of S.arts)if(a[k]===''){change(a,k,v);n++}all();say(`${F[k]} 빈칸 ${n}건을 ${v}로 채웠습니다.`)};
-let rs=0;$('b-reset').onclick=e=>{if(!S.demo&&Date.now()-rs>6000){rs=Date.now();say(SV?'모든 검수자의 기사가 지워집니다. 정말 비우려면 6초 안에 한 번 더 누르세요.':'정말 비우려면 6초 안에 한 번 더 누르세요.');return}rs=0;mark();const d=init();S.arts=d.arts;S.demo=true;S.set=d.set;cur='900101';all();say('기사와 설정을 예시로 되돌렸습니다. 실수라면 되돌리기를 누르세요.')};
+let rs=0;$('b-reset').onclick=e=>{if(!S.demo&&Date.now()-rs>6000){rs=Date.now();say(SV?'모든 검수자의 기사가 지워집니다. 정말 비우려면 6초 안에 한 번 더 누르세요.':'정말 비우려면 6초 안에 한 번 더 누르세요.');return}rs=0;mark();const d=init();S.arts=d.arts;S.demo=true;S.set=d.set;cur='900203';all();say('기사와 설정을 예시로 되돌렸습니다. 실수라면 되돌리기를 누르세요.')};
 addEventListener('hashchange',go);
+let rw=0;addEventListener('resize',()=>{if(innerWidth!==rw&&tab==='review'&&get()&&$('bk')){rw=innerWidth;marks(get())}});
 addEventListener('claude:export',e=>e.detail.setRows('#list',S.arts.map(a=>({...Object.fromEntries(KEYS.map(k=>[F[k],a[k]])),상태:ST[a.st],담당:a.as,메모:a.memo}))));
 
 /* 녹음 PC 서버와 맞추기: rec.local/naver/ 에서 열었을 때만 */
