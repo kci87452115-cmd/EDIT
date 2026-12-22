@@ -202,7 +202,7 @@ def user_op(me, req):
                 return 400, {"error": "같은 이름이 이미 있습니다. 동명이인이면 이름 뒤에 부서를 붙여 주세요."}
             if len(us) >= 100:
                 return 400, {"error": "계정은 100개까지 만들 수 있습니다."}
-            us[name] = {"roles": new, "on": True, "ver": 1, "tmp": True, "last": 0}
+            us[name] = {"roles": new, "on": True, "ver": int(time.time()), "tmp": True, "last": 0}     # ver: 초기화 뒤 같은 이름을 다시 만들어도 예전 로그인이 통하지 않게
         elif name not in us:
             return 404, {"error": "없는 이름입니다."}
         elif not set(us[name]["roles"]) <= may:
@@ -228,6 +228,89 @@ def user_op(me, req):
     return 200, {"ok": True, "password": pw, "users": user_list()}
 
 
+# ------------------------------------------------------------ 사이트 초기화 (사이트 관리자만)
+def epoch(c):
+    """초기화할 때마다 바뀌는 값. 초기화 전부터 열려 있던 화면이 지운 기사를 다시 올리지 못하게 한다"""
+    r = c.execute("SELECT v FROM info WHERE k='epoch'").fetchone()
+    return r[0] if r else ""
+
+
+def last_reset():
+    try:
+        with open(os.path.join(BK, "last_reset.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if os.path.exists(os.path.join(BK, d["file"])) and time.time() - d["at"] < 3 * 86400 else None     # 3일이 지나면 웹에서는 되돌리지 않는다
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def snapshot(c, kind):
+    """지금 자료를 통째로 남긴다. 종류마다 최근 5개"""
+    name = f"{kind}_{time.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(2)}.db"
+    out = os.path.join(BK, name)
+    b = sqlite3.connect(out + ".tmp")
+    c.backup(b)
+    b.close()
+    os.replace(out + ".tmp", out)
+    for f in sorted(glob.glob(os.path.join(BK, kind + "_*.db")))[:-5]:
+        os.remove(f)
+        if os.path.exists(f[:-3] + ".json"):
+            os.remove(f[:-3] + ".json")
+    return name
+
+
+def reset_site(me, req):
+    """기사, 검수 기록, 평가, 설정, 다른 계정을 모두 지우고 지금 로그인한 사이트 관리자만 남긴다. undo: 마지막 초기화를 되돌린다"""
+    undo = bool(req.get("undo"))
+    with AUTH_LOCK:
+        d = auth()
+        u = d["users"][me["name"]]
+        if not hmac.compare_digest(pw_hash(str(req.get("password") or ""), u["salt"]), u["hash"]):
+            return 403, {"error": "비밀번호가 다릅니다."}
+        mark = last_reset()
+        if undo and not mark:
+            return 400, {"error": "되돌릴 초기화가 없습니다."}
+        with LOCK:
+            c = connect()
+            try:
+                name = snapshot(c, "undo" if undo else "reset")
+                if undo:
+                    c.execute("ATTACH ? AS old", (os.path.join(BK, mark["file"]),))
+                c.execute("BEGIN IMMEDIATE")
+                rev = c.execute("SELECT n FROM seq").fetchone()[0] + 1
+                if undo:
+                    for t in ("art", "ev", "hist", "meta", "acct"):
+                        if t != "acct":
+                            c.execute(f"DELETE FROM main.{t}")
+                        c.execute(f"INSERT INTO main.{t} SELECT * FROM old.{t} ORDER BY rowid")
+                else:
+                    for t in ("art", "ev", "hist", "meta", "acct"):
+                        c.execute(f"DELETE FROM {t}")
+                c.execute("INSERT INTO info VALUES('epoch',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (secrets.token_hex(6),))
+                c.execute("UPDATE seq SET n=?", (rev,))
+                c.commit()
+            finally:
+                c.close()                      # commit 전이면 되돌려진다
+        f = os.path.join(BK, "last_reset.json")
+        if undo:
+            what = "사이트 초기화를 되돌림"
+            with open(os.path.join(BK, mark["file"][:-3] + ".json"), encoding="utf-8") as h:
+                d["users"] = {**json.load(h)["users"], **d["users"]}
+            write_auth(d)
+            os.remove(f)
+        else:
+            what = f"사이트 초기화 (다른 계정 {len(d['users']) - 1}개 삭제)"
+            fd = os.open(os.path.join(BK, name[:-3] + ".json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as h:
+                json.dump(d, h, ensure_ascii=False)
+            d["users"] = {me["name"]: u}
+            write_auth(d)
+            with open(f, "w", encoding="utf-8") as h:
+                json.dump({"file": name, "at": int(time.time()), "who": me["name"]}, h, ensure_ascii=False)
+    account_log(me["name"], "사이트", what)
+    return 200, {"ok": True}
+
+
 def account_log(who, name, text):
     with LOCK:
         c = connect()
@@ -241,7 +324,7 @@ def account_log(who, name, text):
 def account_rows():
     c = connect()
     try:
-        return [dict(zip(("at", "who", "name", "text"), r)) for r in c.execute("SELECT at,who,name,text FROM acct ORDER BY rowid DESC LIMIT 100")]
+        return [dict(zip(("at", "who", "name", "text"), r)) for r in c.execute("SELECT at,who,name,text FROM acct ORDER BY at DESC, rowid DESC LIMIT 100")]
     finally:
         c.close()
 
@@ -288,6 +371,7 @@ def init_db():
       CREATE INDEX IF NOT EXISTS hist_id ON hist(id, at);
       CREATE TABLE IF NOT EXISTS ev(id TEXT, who TEXT, ver INT NOT NULL, data TEXT, PRIMARY KEY(id, who));
       CREATE TABLE IF NOT EXISTS acct(at INT, who TEXT, name TEXT, text TEXT);
+      CREATE TABLE IF NOT EXISTS info(k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS seq(n INT);""")
     if not c.execute("SELECT 1 FROM seq").fetchone():
         c.execute("INSERT INTO seq VALUES(0)")
@@ -305,12 +389,12 @@ def state(since, me):
         c.execute("BEGIN")
         rev = c.execute("SELECT n FROM seq").fetchone()[0]
         if since > rev:            # 사본으로 되돌린 뒤: 처음부터 다시 받게 한다
-            return {"rev": rev, "reload": True, "arts": [], "meta": {}, "evals": []}
+            return {"rev": rev, "e": epoch(c), "reload": True, "arts": [], "meta": {}, "evals": []}
         arts = [row(r) for r in c.execute("SELECT id,ver,data FROM art WHERE ver>? ORDER BY rowid", (since,))]
         meta = {k: json.loads(v) for k, v in c.execute("SELECT k,v FROM meta WHERE ver>?", (since,))}
         # 다른 창에서 내 평가를 저장했으면, 가려져 있던 그 기사의 다른 평가도 함께 보낸다
         evals = evals_for(c, me, "WHERE ver>? OR id IN (SELECT id FROM ev WHERE who=? AND ver>?)", (since, me["name"], since))
-        return {"rev": rev, "arts": arts, "meta": meta, "evals": evals}
+        return {"rev": rev, "e": epoch(c), "arts": arts, "meta": meta, "evals": evals}
     finally:
         c.close()
 
@@ -549,7 +633,7 @@ class H(BaseHTTPRequestHandler):
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"] or not manager(me):
                 return self.out(403, {"error": "관리자만 볼 수 있습니다."})
-            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history(), "acct": account_rows()})
+            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history(), "acct": account_rows(), "reset": last_reset() if "site" in me["roles"] else None})
         self.out(404, {"error": "없는 주소"})
 
     def do_POST(self):
@@ -567,6 +651,9 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/users" and (me["shared"] or not manager(me)):
             self.close_connection = True
             return self.out(403, {"error": "관리자만 할 수 있습니다."})
+        if self.path == "/api/reset" and (me["shared"] or "site" not in me["roles"]):
+            self.close_connection = True
+            return self.out(403, {"error": "사이트 관리자만 할 수 있습니다."})
         if self.path != "/api/save" and n > 16384:
             self.close_connection = True
             return self.out(400, {"error": "잘못된 요청"})
@@ -574,8 +661,22 @@ class H(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(n))
             if self.path == "/api/login":
                 return self.login(str(req.get("name") or "").strip(), str(req.get("password") or ""))
+            if self.path in ("/api/save", "/api/eval"):
+                c = connect()
+                try:
+                    if str(req.get("e") or "") != epoch(c):
+                        return self.out(409, {"error": "사이트가 초기화되었습니다. 화면을 새로 고칩니다."})
+                finally:
+                    c.close()
             if self.path == "/api/save":
                 return self.out(200, store(req, me))
+            if self.path == "/api/reset":
+                if self.tries("초기화 " + me["name"]):
+                    return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
+                r = reset_site(me, req)
+                if r[0] != 403:
+                    self.cleared("초기화 " + me["name"])
+                return self.out(*r)
             if self.path == "/api/users":
                 return self.out(*user_op(me, req))
             if self.path == "/api/eval":
