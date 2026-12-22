@@ -173,6 +173,9 @@ def job_server():
                 fs = sorted(glob.glob(os.path.join(BK, "editors", kind, "*.zip")), key=os.path.getmtime)
                 if fs:
                     z.write(fs[-1], f"editors/{kind}/{os.path.basename(fs[-1])}")
+            fs = sorted(glob.glob(os.path.join(HOME_DIR, "naver-review", "backup", "review_*.db")))
+            if fs:                                          # 네이버 입점 검수실 (가장 최근 사본)
+                z.write(fs[-1], "naver-review/review.db")
             try:
                 z.writestr("system/crontab.txt", subprocess.run(["crontab", "-l"], capture_output=True, text=True,
                                                                 timeout=10).stdout)

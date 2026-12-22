@@ -193,6 +193,8 @@ def config_links():
     """왼쪽 패널 '🔗 바로가기' 상자 (새 창으로 열림) = DEFAULT_LINKS + config.json 의 "links"."""
     out = []
     merged = {d["name"]: dict(d) for d in DEFAULT_LINKS}
+    if os.path.exists(os.path.expanduser("~/naver-review/installed")):     # server/naver/install.sh 를 실행한 PC만
+        merged["네이버 입점 검수실"] = {"name": "네이버 입점 검수실", "url": "/naver/", "icon": "📝"}
     for x in load_json(CONFIG_FILE, {}).get("links", []) or []:
         if isinstance(x, dict):
             merged.setdefault(str(x.get("name", "")).strip(), {}).update(x)
@@ -201,7 +203,7 @@ def config_links():
             continue
         url = str(x.get("url", "")).strip()
         name = str(x.get("name", "")).strip()[:30] or url
-        if re.match(r"^https?://[^\s\"'<>]+$", url):
+        if re.match(r"^(https?://|/(?!/))[^\s\"'<>]+$", url):
             out.append({"name": name, "url": url, "icon": str(x.get("icon", "🔗"))[:2]})
     return out[:20]
 
