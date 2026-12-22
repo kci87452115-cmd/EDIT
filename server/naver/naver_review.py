@@ -416,7 +416,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "hb", "ht", "xb") and a.get(k) != b.get(k)
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "cr", "hb", "ht", "xb") and a.get(k) != b.get(k)
                                                 and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
@@ -536,7 +536,7 @@ def undone(c, i, was, data):
     if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold", "out"):
         return {}
     p = last_data(c, i)
-    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb"}
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb", "cr"}
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
 
 
@@ -557,7 +557,7 @@ def allowed(c, me, i, was, old, data):
             return False
         if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
             return False                       # 추천 취소는 추천한 사람과 관리자만
-        if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "nc", "ncb", "at", "who", "by", "bat"}):
+        if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "nc", "ncb", "cr", "at", "who", "by", "bat"}):
             return False                       # 심층선별만 있으면 후보 추천과 빼기만
     if data is None:
         return True
@@ -604,7 +604,7 @@ def store(req, me):
                     no += 1
                     continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
-                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb")):
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb", "cr")):
                         data["who"] = me["name"]
                     elif old:
                         data["who"] = old.get("who", "")
