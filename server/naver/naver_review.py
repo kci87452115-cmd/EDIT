@@ -31,7 +31,16 @@ DAYS = 14                     # 로그인 유지
 FILES = {"": ("index.html", "text/html; charset=utf-8"), "xlsx.full.min.js": ("xlsx.full.min.js", "text/javascript"),
          "words.txt": ("words.txt", "text/plain; charset=utf-8")}
 LOCK = threading.Lock()
+ME, PAGE = os.path.abspath(__file__), os.path.join(HERE, "index.html")
+BUILD = {"py": os.path.getmtime(ME), "v": 0}
 FAILS = {}
+
+
+def build():
+    """화면 파일의 판. 바뀌면 열려 있던 화면이 새로 고친다. 서버도 바뀌었으면 다시 시작한 뒤에 알린다"""
+    if os.path.getmtime(ME) == BUILD["py"]:
+        BUILD["v"] = int(os.path.getmtime(PAGE) * 1000)
+    return BUILD["v"]
 
 
 # ------------------------------------------------------------ 계정
@@ -356,6 +365,33 @@ class Denied(Exception):
     pass
 
 
+def last_data(c, i):
+    r = c.execute("SELECT data FROM hist WHERE id=? ORDER BY rowid DESC LIMIT 1", (i,)).fetchone()
+    return json.loads(r[0]) if r and r[0] else {}
+
+
+def allowed(c, me, i, was, old, data):
+    """이 사람이 이 기사를 이렇게 바꿔도 되는가. was 지금 판(없으면 None), old 지금 판 또는 지우기 직전 판"""
+    roles = set(me["roles"])
+    if "admin" not in roles:                   # 있는 기사만, 원본·담당·최종 선정은 그대로
+        if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as") \
+                or bool(data.get("deep")) != bool(was.get("deep")):
+            return False
+        if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
+            return False                       # 추천 취소는 추천한 사람과 관리자만
+        if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "at", "who", "by", "bat"}):
+            return False                       # 심층선별만 있으면 후보 추천만
+    if data is None:
+        return True
+    if data.get("st") == "ok" and "review" not in roles and old.get("st") != "ok":
+        return False                           # 승인은 일반검수 권한이 있어야 한다
+    if me["name"] and data.get("deep") and not old.get("deep"):
+        ev = {r[0] for r in c.execute("SELECT who FROM ev WHERE id=? AND data IS NOT NULL", (i,))}
+        # 최종 선정: 확정하는 사람 말고 다른 사람의 평가, 추천한 사람 말고 다른 사람의 평가가 있어야 한다
+        return bool(ev - {me["name"]} and ev - {old.get("cby") or ""})
+    return True
+
+
 def store(req, me):
     arts, meta = req.get("arts") or [], req.get("meta") or {}
     who = me["name"] or str(req.get("who") or "")[:40]
@@ -365,7 +401,7 @@ def store(req, me):
         raise Denied
     if not admin and (len(arts) > 50 or any("review" not in roles or str(k).startswith("set.") for k in meta)):
         raise Denied
-    now, ok, bad = int(time.time()), [], []
+    now, ok, bad, no = int(time.time()), [], [], 0
     with LOCK:
         c = connect()
         try:
@@ -380,23 +416,11 @@ def store(req, me):
                     bad.append(row(cur))
                     continue
                 was = json.loads(cur[2]) if cur and cur[2] else None
-                diff = lambda skip: any(data.get(k) != was.get(k) for k in {*data, *was} - skip)
-                if not admin:                  # 있는 기사만, 원본·담당·최종 선정은 그대로
-                    if was is None or data is None or data.get("orig") != was.get("orig") or data.get("as") != was.get("as") \
-                            or bool(data.get("deep")) != bool(was.get("deep")):
-                        raise Denied
-                    if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
-                        raise Denied           # 추천 취소는 추천한 사람과 관리자만
-                    if "review" not in roles and diff({"cand", "cby", "at", "who", "by", "bat"}):      # 심층선별만 있으면 후보 추천만
-                        raise Denied
-                if data is not None and data.get("st") == "ok" and "review" not in roles and (was or {}).get("st") != "ok":
-                    raise Denied               # 승인은 일반검수 권한이 있어야 한다
-                if me["name"] and data and data.get("deep") and not (was or {}).get("deep"):
-                    ev = {r[0] for r in c.execute("SELECT who FROM ev WHERE id=? AND data IS NOT NULL", (i,))}
-                    if not ev - {me["name"]} or not ev - {(was or {}).get("cby") or ""}:
-                        raise Denied           # 최종 선정: 확정하는 사람과 추천한 사람 말고 다른 사람의 평가가 있어야 한다
+                old = was or (last_data(c, i) if cur else {})      # 지운 기사를 되돌릴 때는 지우기 직전의 기록을 따른다
+                if not allowed(c, me, i, was, old, data):          # 이 기사만 빼고 나머지는 저장한다
+                    no += 1
+                    continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
-                    old = json.loads(cur[2]) if cur and cur[2] else {}
                     if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby")):
                         data["who"] = me["name"]
                     elif old:
@@ -415,6 +439,8 @@ def store(req, me):
                 text = None if data is None else json.dumps(data, ensure_ascii=False)
                 c.execute("INSERT INTO art VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET ver=excluded.ver,data=excluded.data", (i, rev, text))
                 ok.append(i)
+            if no and not ok and not bad:
+                raise Denied
             for k, v in meta.items():
                 if not re.fullmatch(r"(set|score|docs|chk|plan)\.[A-Za-z0-9]{1,20}", k):
                     raise ValueError("형식 오류")
@@ -449,12 +475,10 @@ def backup_loop():
 
 def watch_loop():
     """저장소가 업데이트되면(git pull) 스스로 다시 시작 — systemd 가 다시 켠다"""
-    me = os.path.abspath(__file__)
-    t = os.path.getmtime(me)
     while True:
-        time.sleep(30)
+        time.sleep(15)
         try:
-            if os.path.getmtime(me) != t:
+            if os.path.getmtime(ME) != BUILD["py"]:
                 with LOCK:
                     os._exit(3)
         except OSError:
@@ -480,6 +504,15 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        try:
+            self.get()
+        except ConnectionError:
+            self.close_connection = True       # 받는 도중에 창을 닫음
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print("읽기 오류:", exc, flush=True)
+            self.out(500, {"error": "서버 오류"})
+
+    def get(self):
         path, _, q = self.path.partition("?")
         name = path.lstrip("/")
         if name in FILES:
@@ -491,7 +524,7 @@ class H(BaseHTTPRequestHandler):
             if not me or me["tmp"]:
                 return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else ""})
             m = re.search(r"(?:^|&)since=(\d{1,12})(?:&|$)", q)
-            return self.out(200, {"app": "naver-review", "mode": mode(), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
+            return self.out(200, {"app": "naver-review", "mode": mode(), "v": build(), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"] or not manager(me):
@@ -537,6 +570,9 @@ class H(BaseHTTPRequestHandler):
             return self.out(403, {"error": "이 권한으로는 할 수 없는 일입니다. 프로젝트 관리자에게 물어보세요."})
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.out(400, {"error": "잘못된 요청"})
+        except ConnectionError:
+            self.close_connection = True
+            return
         except (OSError, sqlite3.Error) as exc:
             print("저장 오류:", exc, flush=True)
             return self.out(500, {"error": "서버 오류"})
