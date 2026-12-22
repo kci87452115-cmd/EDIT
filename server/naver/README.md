@@ -7,6 +7,7 @@
 - **비밀번호 바꾸기:** `python3 ~/edit/server/naver/naver_review.py password` (모두 다시 로그인)
 - **끄기:** `bash ~/edit/server/naver/install.sh remove` (자료는 남음)
 - **자료:** `~/naver-review/review.db`, 매일 사본 14개는 `~/naver-review/backup/`. 최근 사본은 기존 설정 백업 zip에도 들어갑니다.
+- **붙은 글자 찾기:** `words.txt`는 기사에 자주 나오는 낱말 목록입니다. 두 낱말이 붙어 있는지 볼 때만 씁니다.
 - **상태 보기:** `systemctl status naver-review`, `journalctl -u naver-review -n 50`
 
 이 저장소는 공개입니다. 기사 자료, 기자 명단, 비밀번호, TF 내부 현황은 올리지 마세요.
