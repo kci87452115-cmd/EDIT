@@ -27,7 +27,8 @@ PORT = int(os.environ.get("NAVER_REVIEW_PORT") or 8091)
 DB, AUTH, BK = (os.path.join(HOME, x) for x in ("review.db", "auth.json", "backup"))
 MAX_BODY = 60 * 1024 * 1024
 DAYS = 14                     # 로그인 유지
-FILES = {"": ("index.html", "text/html; charset=utf-8"), "xlsx.full.min.js": ("xlsx.full.min.js", "text/javascript")}
+FILES = {"": ("index.html", "text/html; charset=utf-8"), "xlsx.full.min.js": ("xlsx.full.min.js", "text/javascript"),
+         "words.txt": ("words.txt", "text/plain; charset=utf-8")}
 LOCK = threading.Lock()
 FAILS = {}
 
