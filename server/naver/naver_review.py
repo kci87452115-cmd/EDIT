@@ -260,7 +260,8 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby") and a.get(k) != b.get(k)]
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "hb", "ht") and a.get(k) != b.get(k)
+                                                and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
         return out
@@ -370,6 +371,15 @@ def last_data(c, i):
     return json.loads(r[0]) if r and r[0] else {}
 
 
+def undone(c, i, was, data):
+    """승인이나 보류가 풀린 기사를 [되돌리기]로 그대로 돌려놓는 것이면 풀리기 직전 판, 아니면 {}. 승인자와 보류한 사람을 지키는 데 쓴다"""
+    if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold"):
+        return {}
+    p = last_data(c, i)
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "as", "memo", "deep", "cand", "cby"}
+    return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
+
+
 def allowed(c, me, i, was, old, data):
     """이 사람이 이 기사를 이렇게 바꿔도 되는가. was 지금 판(없으면 None), old 지금 판 또는 지우기 직전 판"""
     roles = set(me["roles"])
@@ -417,7 +427,8 @@ def store(req, me):
                     continue
                 was = json.loads(cur[2]) if cur and cur[2] else None
                 old = was or (last_data(c, i) if cur else {})      # 지운 기사를 되돌릴 때는 지우기 직전의 기록을 따른다
-                if not allowed(c, me, i, was, old, data):          # 이 기사만 빼고 나머지는 저장한다
+                back = undone(c, i, was, data)
+                if not allowed(c, me, i, was, {**old, "st": back["st"]} if back else old, data):          # 이 기사만 빼고 나머지는 저장한다
                     no += 1
                     continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
@@ -426,15 +437,19 @@ def store(req, me):
                     elif old:
                         data["who"] = old.get("who", "")
                     data["cby"] = (old.get("cby", "") if old.get("cand") else me["name"]) if data.get("cand") else ""
+                    # 보류한 사람: 처음 보류한 사람을 지킨다
+                    data["hb"] = "" if data.get("st") != "hold" else (back.get("hb") or back.get("who", "")) if back else (old.get("hb") or old.get("who", "")) if old.get("st") == "hold" else me["name"]
                     if data.get("st") != "ok":
                         data["by"] = ""
+                    elif back:
+                        data["by"] = back.get("by") or back.get("who", "")
                     elif old.get("st") != "ok":
                         data["by"] = me["name"]
                     else:                                # 이미 승인된 기사는 담당이나 심층보도 표시가 바뀌어도 승인자를 지킨다
                         data["by"] = old.get("by") or old.get("who", "")
                 if cur and cur[2]:         # 고치기 전 판을 남긴다 (같은 사람이 이어서 고치면 10분에 한 번)
                     last = c.execute("SELECT at,who FROM hist WHERE id=? ORDER BY at DESC LIMIT 1", (i,)).fetchone()
-                    if data is None or not last or last[1] != who or now - last[0] > 600:
+                    if data is None or not last or last[1] != who or now - last[0] > 600 or was["st"] != "wait" and data.get("st") != was["st"]:
                         c.execute("INSERT INTO hist VALUES(?,?,?,?,?)", (i, cur[1], now, who, cur[2]))
                 text = None if data is None else json.dumps(data, ensure_ascii=False)
                 c.execute("INSERT INTO art VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET ver=excluded.ver,data=excluded.data", (i, rev, text))
