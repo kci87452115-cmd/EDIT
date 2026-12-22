@@ -1,23 +1,23 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>네이버 입점 검수실</title>
-<meta name="claude:search" content="네이버 뉴스 콘텐츠제휴 신청에 낼 기사 목록을 검수하는 업무용 웹 도구 초안. 엑셀을 불러와 양식 오류를 자동으로 찾고, 여러 사람이 나눠 승인한 뒤 제출용 엑셀로 저장한다. 월별 기준 점검, 심층보도 선정, 정량 점수 계산기, 일정과 서류 점검표가 있다. 흰 바탕에 빨간 교정 펜 색을 쓴다.">
+<meta name="claude:search" content="네이버 뉴스 콘텐츠제휴 신청에 낼 기사 목록을 검수하는 업무용 웹 도구 초안. 엑셀을 불러와 양식 오류를 자동으로 찾고, 여러 사람이 나눠 승인한 뒤 제출용 엑셀로 저장한다. 월별 기준 점검, 심층보도 선정, 정량 점수 계산기, 일정과 서류 점검표가 있다. 흰 바탕에 차분한 청록색을 쓴다.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#17100f);--ink:light-dark(#1b1413,#f6ecea);--mute:light-dark(#6a5b58,#b9a5a1);--line:light-dark(#dfd3d0,#46322f);--red:light-dark(#c8102e,#ff6b7d);--wash:light-dark(#fdecec,#351a1c);--band:#b30d28;--ok:light-dark(#1b1413,#f6ecea);--okt:light-dark(#fff,#17100f);--field:light-dark(#fff,#211716)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14201f);--ink:light-dark(#26383a,#e3ecea);--mute:light-dark(#5a6d6e,#a3b5b3);--line:light-dark(#d5dfdd,#34474a);--acc:light-dark(#2f7176,#7fc0bf);--warn:light-dark(#8a5a1c,#e2b877);--wash:light-dark(#edf4f2,#1f3231);--band:light-dark(#356468,#20403f);--ok:light-dark(#2f6a6f,#8fcac8);--okt:light-dark(#fff,#14201f);--field:light-dark(#fff,#1a2928)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html{scroll-padding-top:60px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'IBM Plex Sans KR','Malgun Gothic',sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
 .w{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
 h1{font-size:clamp(30px,4.4vw,44px);line-height:1.1;margin:0}h2{font-size:26px;line-height:1.25;margin:0 0 8px}h3{font-size:18px;margin:28px 0 8px}p{margin:0 0 12px;max-width:68ch}
 .s{font-size:14px;color:var(--mute)}b,strong{font-weight:700}
-button,.btn{font:500 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--ink);background:none;color:var(--ink);border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-button.p{background:var(--ok);color:var(--okt)}button:disabled{opacity:.4;cursor:not-allowed}button:hover:not(:disabled),.btn:hover{border-color:var(--red)}
-input,select,textarea{font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:8px 10px;min-height:44px;width:100%}
-input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#c8102e;flex:none;margin:0}
-:focus-visible{outline:3px solid var(--red);outline-offset:2px}label{font-size:14px;color:var(--mute);display:block}
+button,.btn{font-size:15px;font-weight:500;line-height:1.2;font-family:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--ink);background:none;color:var(--ink);border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button.p{background:var(--ok);color:var(--okt)}button:disabled{opacity:.4;cursor:not-allowed}button:hover:not(:disabled),.btn:hover{border-color:var(--acc)}
+input,select,textarea{font-size:16px;line-height:1.5;font-family:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:8px 10px;min-height:44px;width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#2f7176;flex:none;margin:0}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}label{font-size:14px;color:var(--mute);display:block}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--mute);font-weight:500}
-.bad{color:var(--red);font-weight:700}[hidden]{display:none!important}.scroll{overflow-x:auto}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.bad{color:var(--warn);font-weight:700}[hidden]{display:none!important}.scroll{overflow-x:auto}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8em}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mute);font-size:14px}}
 </style></head><body>
@@ -26,9 +26,9 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#c8102e;fl
 header{background:var(--band);color:#fff;padding-block:26px 22px}
 header .w{display:grid;grid-template-columns:1fr auto;gap:16px 32px;align-items:end}
 header p{margin:8px 0 0;font-size:16px}.dd{text-align:right;line-height:1.1}.dd b{font-size:clamp(34px,5vw,54px);display:block}
-.bar{grid-column:1/-1;height:12px;background:#ffffff40;display:flex}.bar i{background:#fff}.bar i+i{background:#ffb3bd}
+.bar{grid-column:1/-1;height:12px;background:#ffffff40;display:flex}.bar i{background:#fff}.bar i+i{background:#e9c98f}
 nav{border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}nav .w{display:flex;gap:4px;overflow-x:auto}
-nav a{flex:none;padding:12px 14px;color:var(--ink);text-decoration:none;border-bottom:4px solid transparent}nav a[aria-current]{font-weight:700;border-color:var(--red)}
+nav a{flex:none;padding:12px 14px;color:var(--ink);text-decoration:none;border-bottom:4px solid transparent}nav a[aria-current]{font-weight:700;border-color:var(--acc)}
 main{padding-block:24px 64px}#toast{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:640px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:4px;z-index:9;font-size:15px}
 </style>
 <header><div class="w"><div><h1>네이버 입점 검수실</h1><p id="sum">기사 목록을 고치고, 나눠 검수하고, 제출 파일로 만듭니다.</p><p id="sv" style="font-size:14px" hidden></p></div>
@@ -45,11 +45,11 @@ main{padding-block:24px 64px}#toast{position:fixed;left:16px;right:16px;bottom:1
 .filt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.filt input{grid-column:1/-1}
 #list{border-top:2px solid var(--ink);max-height:74vh;overflow:auto}
 #list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 8px;line-height:1.4}
-#list button[aria-current]{background:var(--wash)}#list small{display:block;font-size:13px;color:var(--mute)}#list small b{color:var(--red)}
+#list button[aria-current]{background:var(--wash)}#list small{display:block;font-size:13px;color:var(--mute)}#list small b{color:var(--warn)}
 .ed{border-top:2px solid var(--ink);padding-top:14px}.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.meta .d{grid-column:span 2}
 #f-title{font-size:20px;font-weight:700}#f-body{min-height:260px;line-height:1.75;resize:vertical}
 .iss{list-style:none;padding:0;margin:0 0 14px}.iss li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 12px;background:var(--wash);margin-bottom:4px;min-height:44px}.iss li.q{background:none;border:1px solid var(--line)}
-#diff{border:1px solid var(--line);padding:12px;line-height:1.8;max-height:300px;overflow:auto;white-space:pre-wrap}del{color:var(--red);text-decoration-thickness:2px}ins{background:var(--wash);text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:4px}
+#diff{border:1px solid var(--line);padding:12px;line-height:1.8;max-height:300px;overflow:auto;white-space:pre-wrap}del{color:var(--warn);text-decoration-thickness:2px}ins{background:var(--wash);text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:4px}
 .act{position:sticky;bottom:0;background:var(--bg);padding-block:12px;border-top:1px solid var(--line);margin-top:14px}
 @media(max-width:800px){.desk{grid-template-columns:minmax(0,1fr)}#list{max-height:280px}.meta{grid-template-columns:1fr 1fr}}
 </style>
@@ -64,11 +64,11 @@ main{padding-block:24px 64px}#toast{position:fixed;left:16px;right:16px;bottom:1
 <style>.crit{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px}.crit label{display:flex;gap:6px;align-items:center;color:var(--ink);min-height:32px}.dp{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.big{font-size:44px;font-weight:700;line-height:1}</style>
 <section id="v-deep" hidden><h2>심층보도로 낼 기사를 고릅니다</h2><p>정성평가 50점 가운데 10점은 여기서 고른 기사만 보고 매깁니다. 문장이 많은 기사부터 보여 주지만, 좋은 기사인지는 사람이 판단해야 합니다.</p><div id="dsum"></div><div id="dlist"></div></section>
 
-<style>.sc{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px}.sc td select,.sc td input{width:88px}.res{background:var(--wash);padding:20px;align-self:start;position:sticky;top:70px}.res .big{font-size:64px}.gauge{height:18px;background:var(--bg);position:relative;margin:14px 0 26px}.gauge i{display:block;height:100%;background:var(--red)}.gauge u{position:absolute;left:80%;top:-4px;bottom:-4px;border-left:3px solid var(--ink)}.gauge span{position:absolute;left:80%;top:22px;transform:translateX(-50%);font-size:13px;white-space:nowrap}@media(max-width:800px){.sc{grid-template-columns:minmax(0,1fr)}.res{position:static;order:-1}}</style>
+<style>.sc{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px}.sc td select,.sc td input{width:88px}.res{background:var(--wash);padding:20px;align-self:start;position:sticky;top:70px}.res .big{font-size:64px}.gauge{height:18px;background:var(--bg);position:relative;margin:14px 0 26px}.gauge i{display:block;height:100%;background:var(--acc)}.gauge u{position:absolute;left:80%;top:-4px;bottom:-4px;border-left:3px solid var(--ink)}.gauge span{position:absolute;left:80%;top:22px;transform:translateX(-50%);font-size:13px;white-space:nowrap}@media(max-width:800px){.sc{grid-template-columns:minmax(0,1fr)}.res{position:static;order:-1}}</style>
 <section id="v-score" hidden><h2>자체 기사 비율이 통과를 가릅니다</h2><p>자체 기사 비율 초과(B)를 뺀 나머지가 만점이어도 35점입니다. 처음 값은 가정이며 실제 점수가 아닙니다.</p><div class="sc"><table><thead><tr><th>항목</th><th>예상 점수</th></tr></thead><tbody id="stb"></tbody></table><div class="res" id="sres"></div></div></section>
 
-<style>.tl{list-style:none;padding:0;margin:0}.tl li{display:grid;grid-template-columns:auto 84px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.tl li.x{color:var(--mute)}.tl .off b{color:var(--red)}td select{min-width:120px}</style>
-<section id="v-plan" hidden><h2>1월 22일에 먼저 내고 일주일을 남겨 둡니다</h2><p>보완 요청이 와도 마감 전까지 고칠 수 있습니다. 빨간 날짜는 네이버가 정한 일정이고, 나머지는 TF에서 확정할 제안입니다.</p><ul class="tl" id="tl"></ul><h3>제출 서류</h3><table class="stack"><thead><tr><th>서류</th><th>할 일</th><th>진행</th></tr></thead><tbody id="docs"></tbody></table><h3>제출 전 점검표</h3><ul class="tl" id="chk"></ul></section>
+<style>.tl{list-style:none;padding:0;margin:0}.tl li{display:grid;grid-template-columns:auto 84px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.tl li.x{color:var(--mute)}.tl .off b{color:var(--warn)}td select{min-width:120px}</style>
+<section id="v-plan" hidden><h2>1월 22일에 먼저 내고 일주일을 남겨 둡니다</h2><p>보완 요청이 와도 마감 전까지 고칠 수 있습니다. 갈색 날짜는 네이버가 정한 일정이고, 나머지는 TF에서 확정할 제안입니다.</p><ul class="tl" id="tl"></ul><h3>제출 서류</h3><table class="stack"><thead><tr><th>서류</th><th>할 일</th><th>진행</th></tr></thead><tbody id="docs"></tbody></table><h3>제출 전 점검표</h3><ul class="tl" id="chk"></ul></section>
 
 <style>.set{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.set textarea{min-height:130px}@media(max-width:700px){.set{grid-template-columns:minmax(0,1fr)}}</style>
 <section id="v-setup" hidden><h2>설정</h2><div class="set">
@@ -177,7 +177,7 @@ function monV(){const ms=months(),C=ms.map(m=>S.arts.filter(a=>a.time.startsWith
  $('exp').innerHTML=ms.map((m,i)=>{const ok=C[i].length&&C[i].every(a=>a.st==='ok'&&!errs(a));return`<button data-exp="${E(m)}" class="${ok?'p':''}"${C[i].length?'':' disabled'}>${E(m)} ${ok?'제출본':'임시본'} 저장</button>`}).join('')+'<button data-exp="log">바꾼 내용 기록 저장</button>';
  const R=roster(),P={};S.arts.filter(a=>ms.includes(a.time.slice(0,7))).forEach(a=>new Set(sp(a.names).map(n=>R.has(n)?n:'명단에 없는 작성자')).forEach(n=>P[n]=(P[n]||0)+1));
  const r=Object.entries(P).map(([n,c])=>[n,c/(ms.length||1)]).sort((x,y)=>y[1]-x[1]),av=+S.set.avg||0,mx=Math.max(av*2,...r.map(x=>x[1]),1);
- $('rep').innerHTML=r.map(([n,c])=>`<div style="display:grid;grid-template-columns:9em 1fr 5em;gap:10px;align-items:center;padding:5px 0"><span>${E(n)}</span><span style="height:14px;width:${c/mx*100}%;background:${av&&c>av*2?'var(--red)':'var(--ink)'}"></span><span class="${av&&c>av*2?'bad':''}">${c.toFixed(1)}건</span></div>`).join('')}
+ $('rep').innerHTML=r.map(([n,c])=>`<div style="display:grid;grid-template-columns:9em 1fr 5em;gap:10px;align-items:center;padding:5px 0"><span>${E(n)}</span><span style="height:14px;width:${c/mx*100}%;background:${av&&c>av*2?'var(--warn)':'var(--ink)'}"></span><span class="${av&&c>av*2?'bad':''}">${c.toFixed(1)}건</span></div>`).join('')}
 function deepV(){const D=S.arts.filter(a=>a.deep),N=+S.set.deep||17,miss=CATS.filter(c=>!D.some(a=>a.cat===c));
  $('dsum').innerHTML=`<p><span class="big">${D.length}</span> / ${N}건 선택</p><p class="${D.length===N&&!miss.length?'':'bad'}">${D.length<N?`${N-D.length}건 더 골라야 합니다. `:D.length>N?`${D.length-N}건을 빼야 합니다. `:''}${miss.length?`${miss.join(', ')} 분야 기사가 없습니다.`:''}</p>`;
  const L=[...S.arts].map(a=>[a,sent(a.body).length]).sort((x,y)=>y[0].deep-x[0].deep||y[1]-x[1]).slice(0,60);
