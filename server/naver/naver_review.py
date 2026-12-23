@@ -13,15 +13,18 @@ import glob
 import hashlib
 import hmac
 import html
+import io
 import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import sys
 import threading
 import time
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -332,8 +335,142 @@ def snapshot(c, kind):
     return name
 
 
-def reset_site(me, req):
-    """기사, 검수 기록, 평가, 설정, 다른 계정을 모두 지우고 지금 로그인한 사이트 관리자만 남긴다. undo: 마지막 초기화를 되돌린다"""
+LIVE = os.path.join(BK, "live")                # 10분마다 만드는 사본. 예비 PC(standby.sh)가 여기서 가져간다
+TABLES = {"art": 3, "ev": 4, "hist": 5, "meta": 3, "acct": 4}       # 되살리는 표와 칸 수
+SAVED = {"check": 0, "key": None}
+
+
+def pack(out, accounts=True):
+    """자료 전체를 zip 하나로. info.json(건수), review.db, auth.json(계정, accounts 일 때만). 다시 만들 수 있는 홈페이지 결과는 뺀다"""
+    tmp = os.path.join(BK, f".pack-{secrets.token_hex(4)}.db")
+    c, b = connect(), sqlite3.connect(tmp)
+    try:
+        c.backup(b)
+        b.execute("DELETE FROM page")
+        b.commit()
+        b.execute("PRAGMA journal_mode=DELETE")
+        b.execute("VACUUM")
+        n = [json.loads(r[0]).get("st") for r in b.execute("SELECT data FROM art WHERE data IS NOT NULL")]
+        info = {"app": "naver-review", "at": int(time.time()), "arts": len(n), "ok": n.count("ok"), "accounts": accounts}
+        b.close()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
+            z.writestr("info.json", json.dumps(info))
+            z.write(tmp, "review.db")
+            if accounts:
+                with AUTH_LOCK:
+                    z.writestr("auth.json", json.dumps(auth(), ensure_ascii=False))
+        return info
+    finally:
+        c.close()
+        b.close()
+        for f in glob.glob(tmp + "*"):
+            os.remove(f)
+
+
+def thin(folder, now=None):
+    """사본 솎아 내기: 최근 6개, 하루 안의 것은 시간마다 하나, 그 앞은 날마다 하나씩 30일"""
+    now, seen = now or time.time(), set()
+    for k, f in enumerate(sorted(glob.glob(os.path.join(folder, "live_*.zip")), reverse=True)):
+        m = re.search(r"live_(\d{8})_(\d{2})\d{2}\.zip$", f)
+        if not m:
+            continue
+        old = now - time.mktime(time.strptime(m[1] + m[2], "%Y%m%d%H"))
+        key = m[1] + m[2] if old < 25 * 3600 else m[1]
+        if k >= 6 and (key in seen or old > 31 * 86400):
+            os.remove(f)
+        seen.add(key)
+
+
+def live_copy():
+    """바뀐 것이 있을 때만 새 사본을 만든다"""
+    c = connect()
+    try:
+        key = (c.execute("SELECT n FROM seq").fetchone()[0], os.path.getmtime(AUTH))
+    finally:
+        c.close()
+    if key != SAVED["key"]:
+        os.makedirs(LIVE, mode=0o700, exist_ok=True)
+        out = os.path.join(LIVE, time.strftime("live_%Y%m%d_%H%M.zip"))
+        fd = os.open(out + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.close(fd)
+        pack(out + ".tmp")
+        os.replace(out + ".tmp", out)
+        SAVED["key"] = key
+        thin(LIVE)
+    SAVED["check"] = int(time.time())
+
+
+def zip_info(f):
+    try:
+        with zipfile.ZipFile(f) as z:
+            d = json.loads(z.read("info.json"))
+        return {"name": os.path.basename(f), "at": int(d["at"]), "arts": int(d["arts"]), "ok": int(d["ok"])}
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        return None
+
+
+def backup_state(full):
+    fs = sorted(glob.glob(os.path.join(LIVE, "live_*.zip")), reverse=True)
+    out = {"check": SAVED["check"], "last": zip_info(fs[0]) if fs else None, "peer": 0, "standby": os.path.exists(os.path.join(HOME, "standby"))}
+    try:
+        out["peer"] = int(os.path.getmtime(os.path.join(BK, "peer_ok")))       # 예비 PC가 가져갈 때마다 고쳐 쓴다
+    except OSError:
+        pass
+    if full:
+        out["list"] = [x for x in map(zip_info, fs) if x]
+    return out
+
+
+def unpack(raw):
+    """사본 zip(바이트 또는 경로)을 풀어 확인하고 (db 경로, 계정, info) 를 돌려준다. 못 쓰는 파일이면 ValueError"""
+    tmp = os.path.join(BK, f".unpack-{secrets.token_hex(4)}.db")
+    try:
+        with zipfile.ZipFile(raw) as z:
+            size = {i.filename: i.file_size for i in z.infolist()}
+            if json.loads(z.read("info.json")).get("app") != "naver-review" or size.get("review.db", 0) > 2_000_000_000:
+                raise ValueError("다른 파일")
+            with z.open("review.db") as a, open(tmp, "wb") as b:
+                shutil.copyfileobj(a, b)
+            users = json.loads(z.read("auth.json")).get("users", {}) if "auth.json" in size else {}
+        d = sqlite3.connect(tmp)
+        try:
+            if d.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("깨진 파일")
+            for t, n in TABLES.items():
+                k = d.execute("SELECT type FROM sqlite_master WHERE name=?", (t,)).fetchone()
+                if not k or k[0] != "table" or len(d.execute(f"PRAGMA table_info({t})").fetchall()) != n:
+                    raise ValueError("모양이 다른 파일")
+            for (x,) in d.execute("SELECT data FROM art WHERE data IS NOT NULL"):
+                if not isinstance(json.loads(x), dict):
+                    raise ValueError("모양이 다른 파일")
+        finally:
+            d.close()
+        return tmp, users
+    except (OSError, KeyError, TypeError, AttributeError, sqlite3.Error, zipfile.BadZipFile, ValueError) as exc:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise ValueError("검수실 백업 파일이 아니거나 깨졌습니다.") from exc
+
+
+def restore(me, req):
+    """자동 사본(name)이나 올린 파일(file, base64)로 되살린다. 지금 자료는 먼저 따로 남겨 3일 동안 되돌릴 수 있다"""
+    name = str(req.get("name") or "")
+    if name and not re.fullmatch(r"live_\d{8}_\d{4}\.zip", name):
+        return 400, {"error": "없는 사본입니다."}
+    try:
+        db, users = unpack(os.path.join(LIVE, name) if name else io.BytesIO(base64.b64decode(str(req.get("file") or ""), validate=True)))
+    except ValueError as exc:
+        return 400, {"error": str(exc) if "백업 파일" in str(exc) else "검수실 백업 파일이 아니거나 깨졌습니다."}
+    try:
+        return reset_site(me, {"password": req.get("password")}, (db, users))
+    finally:
+        if os.path.exists(db):
+            os.remove(db)
+
+
+def reset_site(me, req, src=None):
+    """기사, 검수 기록, 평가, 설정, 다른 계정을 모두 지우고 지금 로그인한 사이트 관리자만 남긴다. undo: 마지막 초기화를 되돌린다.
+    src (db 경로, 계정) 가 있으면 지우는 대신 그 사본으로 바꾸고, 계정은 지금 것을 지키며 없는 것만 더한다"""
     undo = bool(req.get("undo"))
     with AUTH_LOCK:
         d = auth()
@@ -347,13 +484,13 @@ def reset_site(me, req):
             c = connect()
             try:
                 name = snapshot(c, "undo" if undo else "reset")
-                if undo:
-                    c.execute("ATTACH ? AS old", (os.path.join(BK, mark["file"]),))
+                if undo or src:
+                    c.execute("ATTACH ? AS old", (src[0] if src else os.path.join(BK, mark["file"]),))
                 c.execute("BEGIN IMMEDIATE")
                 rev = c.execute("SELECT n FROM seq").fetchone()[0] + 1
-                if undo:
-                    for t in ("art", "ev", "hist", "meta", "acct"):
-                        if t != "acct":
+                if undo or src:
+                    for t in TABLES:
+                        if t != "acct" or src or mark.get("restore"):
                             c.execute(f"DELETE FROM main.{t}")
                         c.execute(f"INSERT INTO main.{t} SELECT * FROM old.{t} ORDER BY rowid")
                 else:
@@ -366,20 +503,20 @@ def reset_site(me, req):
                 c.close()                      # commit 전이면 되돌려진다
         f = os.path.join(BK, "last_reset.json")
         if undo:
-            what = "사이트 초기화를 되돌림"
+            what = "되살리기를 되돌림" if mark.get("restore") else "사이트 초기화를 되돌림"
             with open(os.path.join(BK, mark["file"][:-3] + ".json"), encoding="utf-8") as h:
                 d["users"] = {**json.load(h)["users"], **d["users"]}
             write_auth(d)
             os.remove(f)
         else:
-            what = f"사이트 초기화 (다른 계정 {len(d['users']) - 1}개 삭제)"
+            what = "백업 사본으로 되살림" if src else f"사이트 초기화 (다른 계정 {len(d['users']) - 1}개 삭제)"
             fd = os.open(os.path.join(BK, name[:-3] + ".json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as h:
                 json.dump(d, h, ensure_ascii=False)
-            d["users"] = {me["name"]: u}
+            d["users"] = {**src[1], **d["users"]} if src else {me["name"]: u}
             write_auth(d)
             with open(f, "w", encoding="utf-8") as h:
-                json.dump({"file": name, "at": int(time.time()), "who": me["name"]}, h, ensure_ascii=False)
+                json.dump({"file": name, "at": int(time.time()), "who": me["name"], "restore": bool(src)}, h, ensure_ascii=False)
     account_log(me["name"], "사이트", what)
     return 200, {"ok": True}
 
@@ -660,9 +797,10 @@ def backup_loop():
                 os.replace(out + ".tmp", out)
                 for f in sorted(glob.glob(os.path.join(BK, "review_*.db")))[:-14]:
                     os.remove(f)
+            live_copy()
         except Exception as exc:
             print("백업 실패:", exc, flush=True)
-        time.sleep(1800)
+        time.sleep(600)
 
 
 def watch_loop():
@@ -716,12 +854,19 @@ class H(BaseHTTPRequestHandler):
             if not me or me["tmp"]:
                 return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else ""})
             m = re.search(r"(?:^|&)since=(\d{1,12})(?:&|$)", q)
-            return self.out(200, {"app": "naver-review", "mode": mode(), "v": build(), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
+            return self.out(200, {"app": "naver-review", "mode": mode(), "v": build(), "standby": os.path.exists(os.path.join(HOME, "standby")), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
+        if name == "api/export":
+            me = session(self.headers.get("Cookie"))
+            if not me or me["tmp"] or not manager(me):
+                return self.out(403, {"error": "관리자만 받을 수 있습니다."})
+            b = io.BytesIO()
+            pack(b, False)                     # 사람이 가져가는 파일에는 비밀번호 자료를 넣지 않는다
+            return self.out(200, b.getvalue(), "application/zip")
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"] or not manager(me):
                 return self.out(403, {"error": "관리자만 볼 수 있습니다."})
-            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history(), "acct": account_rows(), "reset": last_reset() if "site" in me["roles"] else None})
+            return self.out(200, {"users": user_list()} if name == "api/users" else {"rows": history(), "acct": account_rows(), "reset": last_reset() if "site" in me["roles"] else None, "bk": backup_state("site" in me["roles"])})
         self.out(404, {"error": "없는 주소"})
 
     def do_POST(self):
@@ -739,10 +884,10 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/users" and (me["shared"] or not manager(me)):
             self.close_connection = True
             return self.out(403, {"error": "관리자만 할 수 있습니다."})
-        if self.path == "/api/reset" and (me["shared"] or "site" not in me["roles"]):
+        if self.path in ("/api/reset", "/api/restore") and (me["shared"] or "site" not in me["roles"]):
             self.close_connection = True
             return self.out(403, {"error": "사이트 관리자만 할 수 있습니다."})
-        if self.path != "/api/save" and n > 16384:
+        if self.path not in ("/api/save", "/api/restore") and n > 16384:
             self.close_connection = True
             return self.out(400, {"error": "잘못된 요청"})
         try:
@@ -758,10 +903,10 @@ class H(BaseHTTPRequestHandler):
                     c.close()
             if self.path == "/api/save":
                 return self.out(200, store(req, me))
-            if self.path == "/api/reset":
+            if self.path in ("/api/reset", "/api/restore"):
                 if self.tries("초기화 " + me["name"]):
                     return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
-                r = reset_site(me, req)
+                r = reset_site(me, req) if self.path == "/api/reset" else restore(me, req)
                 if r[0] != 403:
                     self.cleared("초기화 " + me["name"])
                 return self.out(*r)
@@ -855,6 +1000,9 @@ if __name__ == "__main__":
             ask_admin(" ".join(sys.argv[2:]))
         except (KeyboardInterrupt, EOFError):
             sys.exit("\n그만두었습니다. 바뀐 것은 없습니다.")
+        sys.exit()
+    if sys.argv[1:2] == ["thin"] and len(sys.argv) == 3:       # 예비 PC에서 가져온 사본 솎아 내기
+        thin(sys.argv[2])
         sys.exit()
     if not os.path.exists(AUTH):
         sys.exit("관리자가 없습니다: python3 naver_review.py admin")
