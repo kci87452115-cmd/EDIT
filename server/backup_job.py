@@ -135,6 +135,7 @@ def _restore_txt(host):
     FM 연결:  nginx/edit-extra/fm.conf 를 보고 bash ~/edit/server/add-fm.sh FM_IP
  6. 디스크 자동 연결: system/fstab 의 녹음 디스크 줄을 /etc/fstab 에 옮겨 적기 (UUID 확인: lsblk -f)
  7. 크론: system/crontab.txt 를 보고 crontab -e
+ 8. 네이버 입점 검수실:  bash ~/edit/server/naver/standby.sh file ~/복원/naver-review/live_날짜.zip
 편집기 설정 백업(editors/…zip)은 편집기 PC의 C:\\EDIT\\radio\\데이터, C:\\EDIT\\TV\\데이터 에 풀면 됩니다.
 """
 
@@ -176,6 +177,9 @@ def job_server():
             fs = sorted(glob.glob(os.path.join(HOME_DIR, "naver-review", "backup", "review_*.db")))
             if fs:                                          # 네이버 입점 검수실 (가장 최근 사본)
                 z.write(fs[-1], "naver-review/review.db")
+            fs = sorted(glob.glob(os.path.join(HOME_DIR, "naver-review", "backup", "live", "live_*.zip")))
+            if fs:                                          # 10분마다 만드는 사본 (계정까지 들어 있음)
+                z.write(fs[-1], "naver-review/" + os.path.basename(fs[-1]))
             try:
                 z.writestr("system/crontab.txt", subprocess.run(["crontab", "-l"], capture_output=True, text=True,
                                                                 timeout=10).stdout)
