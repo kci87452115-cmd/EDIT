@@ -58,7 +58,7 @@ NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
 STAFF = {"review", "deep"}
 ROLES = STAFF | {"admin", "site"}
 OLD = {"review": ["review"], "deep": ["deep"], "admin": ["admin", "review", "deep"], "site": ["site"]}     # 권한이 하나뿐이던 때의 계정
-INIT = "12345678"                          # 검수자의 초기 비밀번호 (처음 들어올 때 반드시 바꾼다). 관리자 계정에는 쓰지 않는다
+INIT = "1234"                              # 초기 비밀번호. 바꾸지 않고 계속 써도 된다. 사이트 관리자 계정에는 쓰지 않는다
 ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
 AUTH_LOCK = threading.RLock()
 
@@ -79,6 +79,8 @@ def auth():
     for u in (us or {}).values():
         if "roles" not in u:
             u["roles"] = OLD.get(u.pop("role", ""), ["review"])
+        if "site" not in u["roles"]:
+            u["tmp"] = False                   # 처음 들어올 때 비밀번호를 바꾸는 것은 사이트 관리자만
     if us and not any("site" in u["roles"] for u in us.values()):     # 권한을 나누기 전에 만든 첫 관리자
         next((u for u in us.values() if "admin" in u["roles"]), next(iter(us.values())))["roles"] = ["site"]
     return d
@@ -232,7 +234,7 @@ def user_op(me, req):
                 return 400, {"error": "같은 이름이 이미 있습니다. 동명이인이면 이름 뒤에 부서를 붙여 주세요."}
             if len(us) >= 100:
                 return 400, {"error": "계정은 100개까지 만들 수 있습니다."}
-            us[name] = {"roles": new, "on": True, "ver": int(time.time()), "tmp": True, "last": 0}     # ver: 초기화 뒤 같은 이름을 다시 만들어도 예전 로그인이 통하지 않게
+            us[name] = {"roles": new, "on": True, "ver": int(time.time()), "tmp": False, "last": 0}     # ver: 초기화 뒤 같은 이름을 다시 만들어도 예전 로그인이 통하지 않게
         elif name not in us:
             return 404, {"error": "없는 이름입니다."}
         elif not set(us[name]["roles"]) <= may:
@@ -248,9 +250,10 @@ def user_op(me, req):
             return 200, {"ok": True, "password": None, "users": user_list(), "moved": [n, h]}
         if op == "roles":
             u["roles"] = new
-        if op in ("add", "reset") or op == "roles" and u["tmp"] and not set(new) <= STAFF:     # 초기 비밀번호인 채로 관리자가 되지 않게
-            pw = INIT if set(u["roles"]) <= STAFF else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
-            u.update(new_pw(pw), tmp=True)
+        if op in ("add", "reset") or op == "roles" and "site" in new and "site" not in was:     # 짧은 비밀번호인 채로 사이트 관리자가 되지 않게
+            site = "site" in u["roles"]
+            pw = INIT if not site else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
+            u.update(new_pw(pw), tmp=site)
         elif op in ("off", "on"):
             u["on"] = op == "on"
         elif op != "roles":
@@ -1009,10 +1012,9 @@ class H(BaseHTTPRequestHandler):
     def password(self, me, old, new):
         if me["shared"]:
             return self.out(400, {"error": "공용 비밀번호는 녹음 PC 터미널에서 바꿉니다."})
-        if len(new) < 8 or len(new) > 200:
-            return self.out(400, {"error": "새 비밀번호는 8자 이상이어야 합니다."})
-        if new == INIT:
-            return self.out(400, {"error": "초기 비밀번호는 계속 쓸 수 없습니다. 다른 비밀번호로 정해 주세요."})
+        low = 8 if "site" in me["roles"] else 4
+        if len(new) < low or len(new) > 200:
+            return self.out(400, {"error": f"새 비밀번호는 {low}자 이상이어야 합니다."})
         if self.tries(me["name"]):
             return self.out(429, {"error": "여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요."})
         with AUTH_LOCK:
