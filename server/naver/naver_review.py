@@ -184,6 +184,31 @@ def manager(me):
 KO = {"review": "일반검수", "deep": "심층선별", "admin": "프로젝트 관리", "site": "사이트 관리"}
 
 
+def hand_over(name):
+    """지운 사람의 담당은 비우고, 그 사람만 다시 볼 수 있던 보류는 관리자가 판단하게 넘긴다. (담당 수, 보류 수)"""
+    n = h = 0
+    with LOCK:
+        c = connect()
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            rev = c.execute("SELECT n FROM seq").fetchone()[0] + 1
+            for i, text in c.execute("SELECT id,data FROM art WHERE data IS NOT NULL").fetchall():
+                a = json.loads(text)
+                mine = a.get("as") == name
+                held = a.get("st") == "hold" and (a.get("hb") or a.get("who")) == name and a.get("hw") not in ("mgr", "both")
+                if mine:
+                    a["as"], n = "", n + 1
+                if held:
+                    a["hw"], h = "mgr", h + 1
+                if mine or held:
+                    c.execute("UPDATE art SET ver=?,data=? WHERE id=?", (rev, json.dumps(a, ensure_ascii=False), i))
+            c.execute("UPDATE seq SET n=?", (rev,))
+            c.commit()
+        finally:
+            c.close()                          # commit 전이면 되돌려진다
+    return n, h
+
+
 def user_op(me, req):
     """사이트 관리자는 모든 계정, 프로젝트 관리자는 일반검수·심층선별 계정만. 임시 비밀번호는 여기서 한 번만 돌려주고 저장하지 않는다"""
     op, name = req.get("op"), str(req.get("name") or "").strip()
@@ -212,9 +237,15 @@ def user_op(me, req):
             return 404, {"error": "없는 이름입니다."}
         elif not set(us[name]["roles"]) <= may:
             return 403, {"error": "이 계정은 사이트 관리자만 다룰 수 있습니다."}
-        elif op in ("off", "roles") and name == me["name"]:
+        elif op in ("off", "roles", "del") and name == me["name"]:
             return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 관리자에게 부탁하세요."}
         u, pw, was = us[name], None, us[name]["roles"]
+        if op == "del":                        # 로그인은 바로 끊긴다. 승인·평가·수정 기록은 남긴다
+            del us[name]
+            write_auth(d)
+            n, h = hand_over(name)
+            account_log(me["name"], name, f"계정 삭제 ({', '.join(KO[x] for x in was)}). 담당 {n}건은 담당 없음으로, 보류 {h}건은 관리자 판단으로 넘김")
+            return 200, {"ok": True, "password": None, "users": user_list(), "moved": [n, h]}
         if op == "roles":
             u["roles"] = new
         if op in ("add", "reset") or op == "roles" and u["tmp"] and not set(new) <= STAFF:     # 초기 비밀번호인 채로 관리자가 되지 않게
