@@ -118,7 +118,7 @@ mark{background:var(--mk);color:transparent;border-radius:2px;box-shadow:0 2px 0
 <script>{
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),J=o=>JSON.parse(JSON.stringify(o));
 const CATS=['정치','경제','사회','생활/문화'],F={id:'기사 번호',url:'주소',title:'제목',body:'본문',time:'최초 공개 시각',cat:'카테고리',names:'기자명',emails:'이메일',staff:'상시 고용',group:'통합 바이라인',vid:'영상 기사',pho:'사진 기사'},KEYS=Object.keys(F);
-const HX=[['emails',/메일/],['group',/통합바이라인/],['staff',/상시고용/],['names',/기자명|^기자$|작성자|바이라인/],['url',/url|주소|링크/],['body',/본문|^내용$/],['title',/^(?!.*부제).*제목/],['cat',/카테고리|분류|섹션/],['time',/^(?!.*(수정|전송)).*(시각|시간|일시|등록일|작성일)/],['vid',/영상/],['pho',/사진기사/],['id',/^(기사)?(번호|id)$/]];
+const HX=[['emails',/메일/],['group',/통합바이라인/],['staff',/상시고용/],['names',/기자명|^기자$|작성자|바이라인/],['url',/url|주소|링크/],['body',/본문|^내용$/],['title',/^(?!.*부제).*제목/],['cat',/카테고리|분류|섹션/],['time',/^(?!.*(수정|전송)).*(시각|시간|일시|등록일|작성일)/],['vid',/영상/],['pho',/사진기사/],['id',/^(기사)?(번호|id|pk)$/]];
 /* 네이버 제출 양식의 열 이름 (2026년 심사 양식 그대로) */
 const BY=[1,2,3,4,5].flatMap(i=>[`작성 기자 바이라인 ${i}_기자명`,`작성 기자 바이라인 ${i}_기자 이메일`]),HT='기사 최초 작성/송고 시간(년월일시분초 단위 기재)',HU='기사 URL (자사 홈페이지 내)',HC='기사 카테고리 정보(기사 당 대표 정보 1개)';
 const CRIT=['새로운 사실','논리와 완성도','배경과 맥락','당사자 반론','문제 해결 기여'];
@@ -521,8 +521,11 @@ async function readX(f){const u=await f.arrayBuffer();let wb;if(/\.csv$/i.test(f
  R.slice(0,15).forEach((r,i)=>{const m={};let c=0;r.forEach((x,j)=>{const n=norm(x);if(!n||n.length>40)return;const h=HX.find(([,re])=>re.test(n));if(h){(m[h[0]]=m[h[0]]||[]).push(j);c++}});if(c>best[1])best=[i,c,m]});
  const[hi,,m]=best;if(m.title&&m.url&&!m.body)return{out:[],miss:[],deep:R.slice(hi+1).filter(r=>String(r[m.title[0]]).trim()).map(r=>idOf(String(r[m.url[0]]).trim()))};if(!m.title||!m.body)throw Error(`${f.name}: 제목과 본문 열을 찾지 못했습니다.`);
  const flag=v=>{v=String(v).trim().toUpperCase();return({'예':'Y','O':'Y','TRUE':'Y','1':'Y','아니오':'N','아니요':'N','X':'N','FALSE':'N','0':'N'})[v]??v};
+ /* 이름과 이메일 짝 맞추기: 같은 이름은 한 번만. 빈 이메일은 같은 파일에서 찾아 채우고, 못 찾으면 그 뒤를 비워 남의 이메일이 붙지 않게 한다 */
+ const nj=m.names||[],ej=m.emails||[],tx=(r,j)=>String(r[j]??'').trim(),even=nj.length===ej.length&&nj.length>1,EB=new Map();if(even)for(const r of R.slice(hi+1))nj.forEach((j,k)=>{const n=tx(r,j),e=tx(r,ej[k]);if(n&&e&&!EB.has(n))EB.set(n,e)});
+ const pair=r=>{if(!even)return{names:nj.map(j=>tx(r,j)).filter(Boolean).join(', '),emails:ej.map(j=>tx(r,j)).filter(Boolean).join(', ')};const P=new Map();nj.forEach((j,k)=>{const n=tx(r,j),e=tx(r,ej[k]);if(n&&!P.get(n))P.set(n,e)});const N=[...P.keys()],M=N.map(n=>P.get(n)||EB.get(n)||''),z=M.indexOf('');return{names:N.join(', '),emails:(z<0?M:M.slice(0,z)).join(', ')}};
  const out=[];R.slice(hi+1).forEach((r,i)=>{const g=k=>m[k]?r[m[k][0]]:'',ms=k=>(m[k]||[]).map(j=>String(r[j]).trim()).filter(Boolean).join(', ');if(!String(g('title')).trim()&&!String(g('body')).trim())return;const url=String(g('url')).trim();
-  out.push(mk({id:idOf(url)||String(g('id')).trim()||`${f.name}-${i+1}`,url,title:String(g('title')),body:String(g('body')).replace(/\r/g,''),time:timeOf(g('time')),cat:String(g('cat')).trim(),names:ms('names'),emails:ms('emails'),staff:flag(g('staff')),group:flag(g('group')),vid:flag(g('vid')),pho:flag(g('pho'))}))});
+  out.push(mk({id:idOf(url)||String(g('id')).trim()||`${f.name}-${i+1}`,url,title:String(g('title')),body:String(g('body')).replace(/\r/g,''),time:timeOf(g('time')),cat:String(g('cat')).trim(),...pair(r),staff:flag(g('staff')),group:flag(g('group')),vid:flag(g('vid')),pho:flag(g('pho'))}))});
  return{out,miss:KEYS.filter(k=>!m[k]&&k!=='id'&&k!=='url').map(k=>F[k])}}
 async function dl(name,blob){const c=window.claude?.use?await window.claude.use('downloads'):null;if(c){try{await c.save({filename:name,data:blob});say(name+' 파일을 저장했습니다.')}catch{say('저장하지 않았습니다.')}return}
  if(window.claude?.use){say('이 화면에서는 파일을 저장할 수 없습니다. 페이지를 새 창에서 열어 보세요.');return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
