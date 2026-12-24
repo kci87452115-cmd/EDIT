@@ -677,10 +677,13 @@ def undone(c, i, was, data):
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
 
 
+MONTHS = "2026-04, 2026-08, 2026-11"            # 네이버가 정한 2027년 심사 대상 월. 설정에 저장한 값이 있으면 그것을 쓴다. index.html 의 NM 과 같아야 한다
+
+
 def in_months(c, a):
     """대상 월의 기사이거나, 시각이나 대상 월을 몰라 판단할 수 없으면 True"""
     r = c.execute("SELECT v FROM meta WHERE k='set.mon'").fetchone()
-    mon = re.findall(r"\d{4}-\d\d", json.loads(r[0]) if r and r[0] else "")
+    mon = re.findall(r"\d{4}-\d\d", json.loads(r[0]) if r and r[0] else MONTHS)
     t = str(a.get("time", ""))
     return not mon or not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", t) or t[:7] in mon
 
