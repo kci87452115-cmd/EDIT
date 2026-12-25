@@ -58,13 +58,19 @@ NAME = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣 ._-]{0,19}")
 STAFF = {"review", "deep"}
 ROLES = STAFF | {"admin", "site"}
 OLD = {"review": ["review"], "deep": ["deep"], "admin": ["admin", "review", "deep"], "site": ["site"]}     # 권한이 하나뿐이던 때의 계정
-INIT = "1234"                              # 초기 비밀번호. 바꾸지 않고 계속 써도 된다. 사이트 관리자 계정에는 쓰지 않는다
+INIT = "1234"                              # 초기 비밀번호. 사이트 관리자 계정에는 쓰지 않는다
+INIT_MAX = 3                               # 초기 비밀번호로 이만큼째 로그인하면 새 비밀번호로 바꿔야 들어간다
 ABC = "abcdefghjkmnpqrstuvwxyz23456789"          # 헷갈리는 글자(i, l, o, 0, 1)는 뺀다
 AUTH_LOCK = threading.RLock()
 
 
 def pw_hash(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 300_000).hex()
+
+
+def least(u):
+    """새 비밀번호의 가장 짧은 길이"""
+    return 8 if u and "site" in u["roles"] else 4
 
 
 def new_pw(pw):
@@ -80,7 +86,7 @@ def auth():
         if "roles" not in u:
             u["roles"] = OLD.get(u.pop("role", ""), ["review"])
         if "site" not in u["roles"]:
-            u["tmp"] = False                   # 처음 들어올 때 비밀번호를 바꾸는 것은 사이트 관리자만
+            u["tmp"] = u.get("init", 0) >= INIT_MAX      # 사이트 관리자는 처음부터, 나머지는 초기 비밀번호로 세 번째 들어올 때 바꾼다
     if us and not any("site" in u["roles"] for u in us.values()):     # 권한을 나누기 전에 만든 첫 관리자
         next((u for u in us.values() if "admin" in u["roles"]), next(iter(us.values())))["roles"] = ["site"]
     return d
@@ -253,7 +259,7 @@ def user_op(me, req):
         if op in ("add", "reset") or op == "roles" and "site" in new and "site" not in was:     # 짧은 비밀번호인 채로 사이트 관리자가 되지 않게
             site = "site" in u["roles"]
             pw = INIT if not site else "-".join("".join(secrets.choice(ABC) for _ in range(4)) for _ in range(3))
-            u.update(new_pw(pw), tmp=site)
+            u.update(new_pw(pw), tmp=site, init=0)
         elif op in ("off", "on"):
             u["on"] = op == "on"
         elif op != "roles":
@@ -889,7 +895,7 @@ class H(BaseHTTPRequestHandler):
         if name == "api/state":
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"]:
-                return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else ""})
+                return self.out(401, {"app": "naver-review", "mode": mode(), "must": bool(me), "name": me["name"] if me else "", "low": least(me)})
             m = re.search(r"(?:^|&)since=(\d{1,12})(?:&|$)", q)
             return self.out(200, {"app": "naver-review", "mode": mode(), "v": build(), "standby": os.path.exists(os.path.join(HOME, "standby")), "me": me, "people": people(), **state(int(m[1]) if m else 0, me)})
         if name == "api/export":
@@ -1002,17 +1008,22 @@ class H(BaseHTTPRequestHandler):
         if not good or users and not u["on"]:
             return self.out(403, {"error": "이름이나 비밀번호가 다릅니다." if users else "비밀번호가 다릅니다."})
         self.cleared(name[:40] if users else "")
+        n = 0
         if users:
             with AUTH_LOCK:
                 d = auth()
-                d["users"][name]["last"] = int(time.time())
+                u = d["users"][name]
+                u["last"] = int(time.time())
+                if pw == INIT and "site" not in u["roles"]:
+                    n = u["init"] = min(u.get("init", 0) + 1, INIT_MAX)
+                    u["tmp"] = n >= INIT_MAX
                 write_auth(d)
-        self.out(200, {"ok": True, "must": bool(users and u["tmp"])}, extra=[self.cookie(d, name)])
+        self.out(200, {"ok": True, "must": bool(users and u["tmp"]), "init": n, "low": least(u if users else None)}, extra=[self.cookie(d, name)])
 
     def password(self, me, old, new):
         if me["shared"]:
             return self.out(400, {"error": "공용 비밀번호는 녹음 PC 터미널에서 바꿉니다."})
-        low = 8 if "site" in me["roles"] else 4
+        low = least(me)
         if len(new) < low or len(new) > 200:
             return self.out(400, {"error": f"새 비밀번호는 {low}자 이상이어야 합니다."})
         if self.tries(me["name"]):
@@ -1022,9 +1033,11 @@ class H(BaseHTTPRequestHandler):
             u = d["users"][me["name"]]
             if not hmac.compare_digest(pw_hash(old, u["salt"]), u["hash"]):
                 return self.out(403, {"error": "지금 비밀번호가 다릅니다."})
+            if new == INIT:
+                return self.out(400, {"error": f"초기 비밀번호 {INIT}는 쓸 수 없습니다. 다른 비밀번호로 정해 주세요."})
             if old == new:
                 return self.out(400, {"error": "지금과 다른 비밀번호로 정해 주세요."})
-            u.update(new_pw(new), tmp=False, ver=u["ver"] + 1)
+            u.update(new_pw(new), tmp=False, init=0, ver=u["ver"] + 1)
             write_auth(d)
         self.cleared(me["name"])
         self.out(200, {"ok": True}, extra=[self.cookie(d, me["name"])])
