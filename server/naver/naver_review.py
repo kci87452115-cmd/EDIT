@@ -32,6 +32,7 @@ HOME = os.environ.get("NAVER_REVIEW_HOME") or os.path.join(os.path.expanduser("~
 PORT = int(os.environ.get("NAVER_REVIEW_PORT") or 8091)
 DB, AUTH, BK = (os.path.join(HOME, x) for x in ("review.db", "auth.json", "backup"))
 MAX_BODY = 60 * 1024 * 1024
+LOG_DAYS = 90                 # 접속 기록을 남기는 날 수
 DAYS = 14                     # 로그인 유지
 FILES = {"": ("index.html", "text/html; charset=utf-8"), "xlsx.full.min.js": ("xlsx.full.min.js", "text/javascript"),
          "words.txt": ("words.txt", "text/plain; charset=utf-8")}
@@ -387,6 +388,7 @@ def pack(out, accounts=True):
     try:
         c.backup(b)
         b.execute("DELETE FROM page")
+        b.execute("DELETE FROM log")           # 접속 기록은 사이트 관리자만 본다
         b.commit()
         b.execute("PRAGMA journal_mode=DELETE")
         b.execute("VACUUM")
@@ -571,6 +573,33 @@ def account_log(who, name, text):
             c.close()
 
 
+def access_log(who, kind, ip):
+    """접속 기록. 사이트 관리자만 보고, 90일이 지난 것은 지운다. 기록하지 못해도 로그인은 막지 않는다"""
+    try:
+        with LOCK:
+            c = connect()
+            try:
+                now = int(time.time())
+                c.execute("DELETE FROM log WHERE at<?", (now - LOG_DAYS * 86400,))
+                c.execute("INSERT INTO log VALUES(?,?,?,?)", (now, who, kind, ip[:45]))
+                c.commit()
+            finally:
+                c.close()
+    except sqlite3.Error as exc:
+        print("접속 기록 오류:", exc, flush=True)
+
+
+def access_rows():
+    """접속 기록과 계정이 바뀐 기록을 한 줄로 늘어놓은 것 (새것부터 2000줄)"""
+    c = connect()
+    try:
+        old = int(time.time()) - LOG_DAYS * 86400
+        return [dict(zip(("at", "who", "kind", "ip", "text"), r)) for r in c.execute(
+            "SELECT at,who,kind,ip,'' FROM log WHERE at>=? UNION ALL SELECT at,who,'acct','',name||': '||text FROM acct WHERE at>=? ORDER BY 1 DESC LIMIT 2000", (old, old))]
+    finally:
+        c.close()
+
+
 def account_rows():
     c = connect()
     try:
@@ -621,6 +650,7 @@ def init_db():
       CREATE INDEX IF NOT EXISTS hist_id ON hist(id, at);
       CREATE TABLE IF NOT EXISTS ev(id TEXT, who TEXT, ver INT NOT NULL, data TEXT, PRIMARY KEY(id, who));
       CREATE TABLE IF NOT EXISTS acct(at INT, who TEXT, name TEXT, text TEXT);
+      CREATE TABLE IF NOT EXISTS log(at INT, who TEXT, kind TEXT, ip TEXT);
       CREATE TABLE IF NOT EXISTS page(id TEXT PRIMARY KEY, ver INT NOT NULL, data TEXT);
       CREATE TABLE IF NOT EXISTS info(k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS seq(n INT);""")
@@ -903,8 +933,14 @@ class H(BaseHTTPRequestHandler):
             if not me or me["tmp"] or not manager(me):
                 return self.out(403, {"error": "관리자만 받을 수 있습니다."})
             b = io.BytesIO()
+            access_log(me["name"], "export", self.ip())
             pack(b, False)                     # 사람이 가져가는 파일에는 비밀번호 자료를 넣지 않는다
             return self.out(200, b.getvalue(), "application/zip")
+        if name == "api/log":
+            me = session(self.headers.get("Cookie"))
+            if not me or me["tmp"] or me["shared"] or "site" not in me["roles"]:
+                return self.out(403, {"error": "사이트 관리자만 볼 수 있습니다."})
+            return self.out(200, {"rows": access_rows(), "days": LOG_DAYS})
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"] or not manager(me):
@@ -964,6 +1000,8 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/password":
                 return self.password(me, str(req.get("old") or ""), str(req.get("new") or ""))
             if self.path == "/api/logout":
+                if me:
+                    access_log(me["name"], "idle" if req.get("why") == "idle" else "out", self.ip())
                 return self.out(200, {"ok": True}, extra=[("Set-Cookie", "nrv=; Path=/naver/; Max-Age=0; HttpOnly; SameSite=Strict")])
         except Denied:
             return self.out(403, {"error": "이 권한으로는 할 수 없는 일입니다. 프로젝트 관리자에게 물어보세요."})
@@ -980,6 +1018,9 @@ class H(BaseHTTPRequestHandler):
     def cookie(self, d, name):
         exp = int(time.time()) + DAYS * 86400
         return ("Set-Cookie", f"nrv={token(d, name, exp)}; Path=/naver/; Max-Age={DAYS * 86400}; HttpOnly; SameSite=Strict")
+
+    def ip(self):
+        return self.headers.get("X-Real-IP") or self.client_address[0]
 
     def tries(self, name, limit=10):
         """10분 안에 틀린 횟수를 세고, 넘으면 True"""
@@ -1006,6 +1047,8 @@ class H(BaseHTTPRequestHandler):
         u = d["users"].get(name) if users else d
         good = hmac.compare_digest(pw_hash(pw, u["salt"] if u else "00" * 16), u["hash"] if u else "0" * 64)
         if not good or users and not u["on"]:
+            # 이름 칸에 비밀번호를 잘못 넣을 수 있어, 없는 이름은 적지 않는다
+            access_log(name if u and users else "없는 이름", "bad", self.ip())
             return self.out(403, {"error": "이름이나 비밀번호가 다릅니다." if users else "비밀번호가 다릅니다."})
         self.cleared(name[:40] if users else "")
         n = 0
@@ -1018,6 +1061,7 @@ class H(BaseHTTPRequestHandler):
                     n = u["init"] = min(u.get("init", 0) + 1, INIT_MAX)
                     u["tmp"] = n >= INIT_MAX
                 write_auth(d)
+        access_log(name, "in", self.ip())
         self.out(200, {"ok": True, "must": bool(users and u["tmp"]), "init": n, "low": least(u if users else None)}, extra=[self.cookie(d, name)])
 
     def password(self, me, old, new):
@@ -1040,6 +1084,7 @@ class H(BaseHTTPRequestHandler):
             u.update(new_pw(new), tmp=False, init=0, ver=u["ver"] + 1)
             write_auth(d)
         self.cleared(me["name"])
+        access_log(me["name"], "pw", self.ip())
         self.out(200, {"ok": True}, extra=[self.cookie(d, me["name"])])
 
 
