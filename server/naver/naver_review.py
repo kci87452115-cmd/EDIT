@@ -658,7 +658,7 @@ def history(limit=200):
             nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
                 or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
             a, b = json.loads(data), json.loads(nx[0]) if nx and nx[0] else None
-            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "cr", "src", "hb", "ht", "xb") and a.get(k) != b.get(k)
+            keys = ["삭제"] if b is None else [k for k in b if k not in ("at", "who", "log", "orig", "by", "bat", "cby", "ncb", "cr", "src", "hb", "ht", "xb", "ap") and a.get(k) != b.get(k)
                                                 and not (k in ("hq", "hw") and a.get("st") != b.get("st"))]
             out.append({"id": i, "at": at, "who": who, "title": str(a.get("title", ""))[:80], "keys": keys,
                         "st": b.get("st") if b and a.get("st") != b.get("st") else None})
@@ -810,7 +810,7 @@ def undone(c, i, was, data):
     if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold", "out"):
         return {}
     p = last_data(c, i)
-    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb", "cr", "jd", "cx"}
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb", "cr", "jd", "cx", "ap"}
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
 
 
@@ -836,6 +836,8 @@ def allowed(c, me, i, was, old, data):
             return False                       # 추천 취소는 추천한 사람과 관리자만
         if any((data.get(k) or None) not in ((was.get(k) or None), (last_data(c, i).get(k) or None)) for k in ("jd", "cx") if data.get(k) != was.get(k)):
             return False                       # 관리자 판단과 확인 기록은 프로젝트 관리자만 남긴다
+        if data.get("ap") and not was.get("ap") and not last_data(c, i).get("ap"):
+            return False                       # 프로그램 승인은 프로젝트 관리자만 실행한다
         if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "nc", "ncb", "cr", "at", "who", "by", "bat"}):
             return False                       # 심층선별만 있으면 후보 추천과 빼기만
     if data is None:
