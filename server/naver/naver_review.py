@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.environ.get("NAVER_REVIEW_HOME") or os.path.join(os.path.expanduser("~"), "naver-review")
 PORT = int(os.environ.get("NAVER_REVIEW_PORT") or 8091)
-DB, AUTH, BK = (os.path.join(HOME, x) for x in ("review.db", "auth.json", "backup"))
+DB, AUTH, BK, SEEN = (os.path.join(HOME, x) for x in ("review.db", "auth.json", "backup", "pw.json"))
 MAX_BODY = 60 * 1024 * 1024
 LOG_DAYS = 90                 # 접속 기록을 남기는 날 수
 DAYS = 14                     # 로그인 유지
@@ -93,12 +93,43 @@ def auth():
     return d
 
 
-def write_auth(d):
-    os.makedirs(HOME, mode=0o700, exist_ok=True)
-    fd = os.open(AUTH + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+def put(path, d):
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(AUTH + ".tmp", AUTH)
+    os.replace(path + ".tmp", path)
+
+
+# pw.json = {이름: {hash, pw}}. 사이트 관리자가 팀장과 검수자의 비밀번호를 볼 수 있게 따로 둔다.
+# 사이트 관리자 자신의 것은 두지 않는다. 백업과 자료 받기에는 넣지 않는다. 비밀번호를 정하는 화면에 볼 수 있다고 알린다
+def seen():
+    try:
+        with open(SEEN, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def keep_pw(d, name=None, pw=None):
+    """name 의 비밀번호를 적어 두고, 없어진 계정이나 바뀐 비밀번호는 지운다"""
+    old, us = seen(), d.get("users") or {}
+    new = {**old, name: {"hash": us[name]["hash"], "pw": pw}} if name else old
+    new = {n: x for n, x in new.items() if n in us and us[n]["hash"] == x["hash"] and "site" not in us[n]["roles"]}
+    if new != old:
+        put(SEEN, new)
+
+
+def see_pw(u, name):
+    x = seen().get(name)
+    if x and x["hash"] == u["hash"]:
+        return x["pw"]
+    return INIT if hmac.compare_digest(pw_hash(INIT, u["salt"]), u["hash"]) else None      # 이 기능 전에 정한 것은 알 수 없다
+
+
+def write_auth(d):
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    put(AUTH, d)
+    keep_pw(d)
 
 
 def make_admin(name, pw):
@@ -249,6 +280,11 @@ def user_op(me, req):
         elif op in ("off", "roles", "del") and name == me["name"]:
             return 400, {"error": "자기 계정은 바꿀 수 없습니다. 다른 관리자에게 부탁하세요."}
         u, pw, was = us[name], None, us[name]["roles"]
+        if op == "see":
+            if "site" not in me["roles"] or "site" in was:
+                return 403, {"error": "팀장과 검수자의 비밀번호를 사이트 관리자만 볼 수 있습니다."}
+            account_log(me["name"], name, "비밀번호 확인")
+            return 200, {"ok": True, "pw": see_pw(u, name)}
         if op == "del":                        # 로그인은 바로 끊긴다. 승인·평가·수정 기록은 남긴다
             del us[name]
             write_auth(d)
@@ -1083,6 +1119,8 @@ class H(BaseHTTPRequestHandler):
                 return self.out(400, {"error": "지금과 다른 비밀번호로 정해 주세요."})
             u.update(new_pw(new), tmp=False, init=0, ver=u["ver"] + 1)
             write_auth(d)
+            if "site" not in u["roles"]:
+                keep_pw(d, me["name"], new)
         self.cleared(me["name"])
         access_log(me["name"], "pw", self.ip())
         self.out(200, {"ok": True}, extra=[self.cookie(d, me["name"])])
