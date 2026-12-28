@@ -769,6 +769,37 @@ class Denied(Exception):
     pass
 
 
+def judged():
+    """이유를 남기기 전에 관리자가 처리한 판단 요청을 고친 기록에서 되살린다: {기사: {r 결과, w 판단한 사람, at, q 요청한 사람, qt, hw, m}}. 마지막 판단만"""
+    names, out = {p["name"] for p in people() if "admin" in p["roles"]}, {}
+    c = connect()
+    try:
+        for rid, i, at, who, data in c.execute("""SELECT rowid,id,at,who,data FROM hist WHERE data LIKE '%"hw": "mgr"%' OR data LIKE '%"hw": "both"%' ORDER BY rowid""").fetchall():
+            a = json.loads(data)
+            if a.get("st") != "hold" or a.get("hw") not in ("mgr", "both") or who not in names:
+                continue
+            nx = c.execute("SELECT data FROM hist WHERE id=? AND rowid>? ORDER BY rowid LIMIT 1", (i, rid)).fetchone() \
+                or c.execute("SELECT data FROM art WHERE id=?", (i,)).fetchone()
+            b = json.loads(nx[0]) if nx and nx[0] else {}
+            r = b["st"] if b.get("st") in ("ok", "out") else "cut" if b.get("st") == "wait" and b.get("xe") else ""
+            if r:
+                out[i] = {"r": r, "w": who, "at": at * 1000, "q": a.get("hb") or a.get("who", ""), "qt": a.get("ht") or a.get("at", 0), "hw": a["hw"], "m": a.get("memo", "")}
+        return out
+    finally:
+        c.close()
+
+
+def stamp(new, old, back, name, keys):
+    """판단이나 확인을 새로 남겼으면 로그인한 사람의 이름으로 적는다. 되돌리기로 전의 것이 돌아온 것은 그대로 둔다"""
+    if not isinstance(new, dict):
+        return None
+    if new in (old, back):
+        return new
+    d = {k: new.get(k) if isinstance(new.get(k), int) else str(new.get(k) or "")[:2000] for k in keys}
+    d["w"] = name
+    return d
+
+
 def last_data(c, i):
     r = c.execute("SELECT data FROM hist WHERE id=? ORDER BY rowid DESC LIMIT 1", (i,)).fetchone()
     return json.loads(r[0]) if r and r[0] else {}
@@ -779,7 +810,7 @@ def undone(c, i, was, data):
     if not was or not data or data.get("st") == was.get("st") or data.get("st") not in ("ok", "hold", "out"):
         return {}
     p = last_data(c, i)
-    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb", "cr"}
+    skip = {"at", "who", "by", "bat", "hb", "ht", "hq", "xb", "as", "memo", "deep", "cand", "cby", "nc", "ncb", "cr", "jd", "cx"}
     return p if p and all(p.get(k) == data.get(k) for k in {*p, *data} - skip) else {}
 
 
@@ -803,6 +834,8 @@ def allowed(c, me, i, was, old, data):
             return False
         if was.get("cand") and not data.get("cand") and was.get("cby") != me["name"]:
             return False                       # 추천 취소는 추천한 사람과 관리자만
+        if any((data.get(k) or None) not in ((was.get(k) or None), (last_data(c, i).get(k) or None)) for k in ("jd", "cx") if data.get(k) != was.get(k)):
+            return False                       # 관리자 판단과 확인 기록은 프로젝트 관리자만 남긴다
         if "review" not in roles and any(data.get(k) != was.get(k) for k in {*data, *was} - {"cand", "cby", "nc", "ncb", "cr", "at", "who", "by", "bat"}):
             return False                       # 심층선별만 있으면 후보 추천과 빼기만
     if data is None:
@@ -850,7 +883,7 @@ def store(req, me):
                     no += 1
                     continue
                 if me["name"] and data is not None:      # 이름은 화면이 보낸 값이 아니라 로그인한 사람으로 적는다
-                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb", "cr", "src")):
+                    if any(data.get(k) != old.get(k) for k in data if k not in ("as", "who", "by", "bat", "at", "deep", "crit", "cand", "cby", "nc", "ncb", "cr", "src", "cx")):
                         data["who"] = me["name"]
                     elif old:
                         data["who"] = old.get("who", "")
@@ -858,6 +891,9 @@ def store(req, me):
                     if data.get("kp"):       # 그대로 둔 사람
                         had = {x.get("k"): x.get("w", "") for x in old.get("kp") or []}
                         data["kp"] = [{"k": str(x.get("k"))[:60], "w": had.get(x.get("k"), me["name"]), "at": x.get("at", 0)} for x in data["kp"][:60]]
+                    for k, ks in (("jd", ("r", "y", "at", "q", "qt", "hw", "m")), ("cx", ("k", "at"))):
+                        if data.get(k) != old.get(k):
+                            data[k] = stamp(data.get(k), old.get(k), last_data(c, i).get(k), me["name"], ks)
                     data["ncb"] = (old.get("ncb", "") if old.get("nc") else me["name"]) if data.get("nc") else ""
                     data["xb"] = "" if data.get("st") != "out" else back.get("xb", "") if back else old.get("xb", "") if old.get("st") == "out" else me["name"]
                     # 보류한 사람: 처음 보류한 사람을 지킨다
@@ -977,6 +1013,11 @@ class H(BaseHTTPRequestHandler):
             if not me or me["tmp"] or me["shared"] or "site" not in me["roles"]:
                 return self.out(403, {"error": "사이트 관리자만 볼 수 있습니다."})
             return self.out(200, {"rows": access_rows(), "days": LOG_DAYS})
+        if name == "api/judge":
+            me = session(self.headers.get("Cookie"))
+            if not me or me["tmp"] or "admin" not in me["roles"]:
+                return self.out(403, {"error": "프로젝트 관리자만 볼 수 있습니다."})
+            return self.out(200, {"rows": judged()})
         if name in ("api/users", "api/hist"):
             me = session(self.headers.get("Cookie"))
             if not me or me["tmp"] or not manager(me):
