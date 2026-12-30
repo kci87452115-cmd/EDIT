@@ -186,6 +186,7 @@ DEFAULT_LINKS = [
     {"name": "TV SB 송출 관리", "url": "http://218.237.3.199:8000/", "icon": "📅"},
     {"name": "통합정보시스템", "url": "https://mportal.mbc.co.kr/xclick_mbc/gate/login.jsp", "icon": "🏢"},
     {"name": "아따 아카이브", "url": "https://kjmbc.ddns.net/login", "icon": "🗄️"},
+    {"name": "라디오go", "url": "http://218.237.3.171:8790/login", "icon": "📻"},
 ]
 
 
