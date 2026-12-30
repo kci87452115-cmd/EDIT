@@ -100,7 +100,7 @@ mark{background:var(--mk);color:transparent;border-radius:2px;box-shadow:0 2px 0
 <div id="s-mew"><label for="s-me">지금 검수하는 사람</label><input id="s-me"><p class="s">승인과 수정 기록에 이 이름이 남습니다.</p></div>
 <div id="s-revw"><label for="s-rev">검수자 (한 줄에 한 명)</label><textarea id="s-rev"></textarea><button id="b-as">기사를 고르게 나누기</button></div>
 <div><label for="s-ros">상시 고용 기자 명단 (이름, 이메일)</label><textarea id="s-ros"></textarea><div id="s-ext" hidden></div><p class="s">대상 3개월 가운데 일부만 근무했으면 끝에 근무한 달 수를 적으세요. 예: 홍길동, hong@example.com, 2</p></div>
-<div><label for="s-map">카테고리 변환 (홈페이지 분류=네이버 분류)</label><textarea id="s-map" placeholder="시정=사회"></textarea><p class="s">프로그램은 카테고리를 정하지 않고 홈페이지 분류를 그대로 보여 줍니다. TF에서 정한 것만 한 줄에 하나씩 적으세요. 예: 교육=사회, 또는 정치,선거=정치. 적은 것과 똑같은 분류만 [확실한 오류 한꺼번에 고치기]에서 바뀝니다.</p><div id="s-cat" hidden></div></div>
+<div><label for="s-map">카테고리 변환 (홈페이지 분류=네이버 분류)</label><textarea id="s-map" placeholder="시정=사회"></textarea><p class="s">프로그램은 카테고리를 정하지 않고 홈페이지 분류를 그대로 보여 줍니다. <b>스포츠만 생활/문화로 고칩니다(TF 결정).</b> 그 밖에 TF에서 정한 것은 한 줄에 하나씩 적으세요. 예: 교육=사회, 또는 정치,선거=정치. 스포츠와, 적은 것과 똑같은 분류만 [확실한 오류 한꺼번에 고치기]에서 바뀝니다.</p><div id="s-cat" hidden></div></div>
 <div><label for="s-jf">다른 회사 기자와 함께한 기사</label><select id="s-jf"><option value="out">제출 파일에 넣지 않음</option><option value="in">제출 파일에 넣음</option></select><p class="s">목포MBC, 여수MBC 기자처럼 다른 회사 기자가 함께 적힌 기사입니다. 월별 파일과 심층보도 목록에 함께 적용됩니다. 네이버가 넣으라고 하면 바꾸세요.</p></div>
 <div><label for="s-xt">제출하지 않는 제목 (쉼표로 구분)</label><input id="s-xt"><p class="s">방송 한 회 전체를 올린 영상의 제목입니다. 날짜를 뺀 제목이 여기 적은 것과 똑같은 기사만 제출 파일에서 뺍니다. "뉴스투데이 날씨"처럼 뒤에 다른 말이 있으면 빼지 않습니다. 비우면 모두 넣습니다.</p></div>
 <div><label for="s-pho">사진 기사 표시 기준</label><select id="s-pho"><option value="any">본문에 사진이 있으면 Y (TF 결정)</option><option value="only">본문이 사진과 사진 설명뿐일 때만 Y (네이버 작성 가이드)</option></select><p class="s">바꾼 뒤 [확실한 오류 한꺼번에 고치기]를 누르면 모두 새 기준으로 맞춥니다. 직접 고른 기사는 바꾸지 않습니다.</p></div>
@@ -196,8 +196,9 @@ jnd=(l,n)=>/\d\.$/.test(l)&&/^\d/.test(n)?false:JQ.test(l)?!(n&&JP2.test(n)):JE.
 jnL=t=>{const L=t.split('\n'),R=[];let k=0,x=null;for(let i=0;i<L.length;i++){const l=L[i].trim();if(!l||JS2.test(l)){R.push(L[i]);continue}let run=[l],j=i;for(;;){const n=(L[j+1]||'').trim();if(jnd(run.at(-1),n))break;if(!n||JS2.test(n)||run.length>=12){run=null;break}run.push(n);j++}if(!run||run.length<2){R.push(L[i]);continue}k+=run.length-1;x=x||run;R.push(run.reduce((s,n)=>s+(/\d\.$/.test(s)&&/^\d/.test(n)||JQ.test(s)&&JP2.test(n)?'':' ')+n));i=j}return{t:R.join('\n'),k,x}},
 ZW=/[\u200b-\u200f\u2060\ufeff\u00ad]/g,TAIL=/\n\s*(?:[^\n]{0,30}[\w.+-]+@[\w-]+\.[\w.]+[^\n]{0,10}|[가-힣]{2,4}\s*기자)\s*$/;
 /* 카테고리는 프로그램이 정하지 않고 홈페이지 분류를 그대로 둔다. 설정의 변환 표에 똑같이 적힌 것만 그 값으로 고친다(띄어쓰기는 무시). 정할 수 없으면 ''
+   스포츠만은 TF 결정(2026-12-30)으로 생활/문화. "스포츠, 일반"과 "문화, 스포츠"도 같고, "사회, 스포츠"처럼 다른 분야가 있으면 사람이 고른다. 변환 표가 먼저다
    catO 는 예전에 프로그램이 정하던 규칙. 그렇게 바뀐 기사를 찾아 되돌리는 데만 쓴다 */
-const catC=(c,cm=cmap())=>{c=String(c||'').trim();if(CATS.includes(c)&&!cm.has(c))return c;const z=x=>x.replace(/\s+/g,''),k=z(c);for(const[n,v]of cm)if(z(n)===k)return v;return''};
+const catC=(c,cm=cmap())=>{c=String(c||'').trim();if(CATS.includes(c)&&!cm.has(c))return c;const z=x=>x.replace(/\s+/g,''),k=z(c);for(const[n,v]of cm)if(z(n)===k)return v;const L=k.split(/[,;|>]/).filter(Boolean);return L.includes('스포츠')&&L.every(x=>['스포츠','일반','문화','생활/문화'].includes(x))?'생활/문화':''};
 const CATB={'정치':'정치','경제':'경제','사회':'사회','문화':'생활/문화','생활/문화':'생활/문화','스포츠':'생활/문화','선거':'정치'},catO=(c,cm=cmap())=>{c=String(c||'').trim();if(cm.has(c))return cm.get(c);const L=c.split(/[,;|>]/).map(x=>x.trim()).filter(Boolean),one=A=>A.length&&new Set(A).size===1?A[0]:'';
  if(L.includes('선거')&&cm.has('선거'))return cm.get('선거');const b=L.map(x=>x==='스포츠'&&cm.get(x)||CATB[x]).filter(Boolean);return b.length?one(b):one(L.map(x=>cm.get(x)).filter(Boolean))},
 /* 프로그램이 바꾼 것으로 보이는 기사. 사람이 승인한 기사는 확인을 거친 것이므로 건드리지 않는다 */
