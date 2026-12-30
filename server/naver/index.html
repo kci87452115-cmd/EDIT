@@ -105,7 +105,7 @@ mark{background:var(--mk);color:transparent;border-radius:2px;box-shadow:0 2px 0
 <div><label for="s-ros">상시 고용 기자 명단 (이름, 이메일)</label><textarea id="s-ros"></textarea><div id="s-ext" hidden></div><p class="s">대상 3개월 가운데 일부만 근무했으면 끝에 근무한 달 수를 적으세요. 예: 홍길동, hong@example.com, 2</p></div>
 <div><label for="s-map">카테고리 변환 (홈페이지 분류=네이버 분류)</label><textarea id="s-map" placeholder="시정=사회"></textarea><p class="s">프로그램은 카테고리를 정하지 않고 홈페이지 분류를 그대로 보여 줍니다. <b>스포츠만 생활/문화로 고칩니다(TF 결정).</b> 그 밖에 TF에서 정한 것은 한 줄에 하나씩 적으세요. 예: 교육=사회, 또는 정치,선거=정치. 스포츠와, 적은 것과 똑같은 분류만 [확실한 오류 한꺼번에 고치기]에서 바뀝니다.</p><div id="s-cat" hidden></div></div>
 <div><label for="s-jf">다른 회사 기자와 함께한 기사</label><select id="s-jf"><option value="out">제출 파일에 넣지 않음</option><option value="in">제출 파일에 넣음</option></select><p class="s">목포MBC, 여수MBC 기자처럼 다른 회사 기자가 함께 적힌 기사입니다. 월별 파일과 심층보도 목록에 함께 적용됩니다. 네이버가 넣으라고 하면 바꾸세요.</p></div>
-<div><label for="s-xt">제출하지 않는 제목 (쉼표로 구분)</label><input id="s-xt"><p class="s">방송 한 회 전체를 올린 영상의 제목입니다. 날짜를 뺀 제목이 여기 적은 것과 똑같은 기사만 제출 파일에서 뺍니다. "뉴스투데이 날씨"처럼 뒤에 다른 말이 있으면 빼지 않습니다. 비우면 모두 넣습니다.</p></div>
+<div><label for="s-xt">제출하지 않는 제목 (쉼표로 구분)</label><input id="s-xt"><p class="s">방송 한 회 전체나 주요뉴스를 올린 기사의 제목입니다. 날짜를 뺀 제목이 여기 적은 것과 똑같은 기사만 제출 파일에서 뺍니다. 앞에 *를 붙이면 그 말로 끝나는 짧은 제목을 모두 뺍니다. 예를 들어 *주요뉴스는 "오늘의 주요뉴스"도 뺍니다. "뉴스투데이 날씨"처럼 뒤에 다른 말이 있으면 빼지 않습니다. 비우면 모두 넣습니다.</p></div>
 <div><label for="s-pho">사진 기사 표시 기준</label><select id="s-pho"><option value="any">본문에 사진이 있으면 Y (TF 결정)</option><option value="only">본문이 사진과 사진 설명뿐일 때만 Y (네이버 작성 가이드)</option></select><p class="s">바꾼 뒤 [확실한 오류 한꺼번에 고치기]를 누르면 모두 새 기준으로 맞춥니다. 직접 고른 기사는 바꾸지 않습니다.</p></div>
 <div><label for="s-avg">기존 CP사 1인당 월평균 건수</label><input id="s-avg" type="number" min="0" step="0.1"><label for="s-deep" style="margin-top:12px">심층보도 제출 건수</label><input id="s-deep" type="number" min="1"><p class="s">규정 제8조 표 8: 방송사는 카테고리 4개 이하 17건, 5개 이상 24건입니다. 카테고리마다 1건 이상 있어야 합니다.</p><label for="s-goal" style="margin-top:12px">분야별 추천 목표 (후보 건수)</label><input id="s-goal"><p class="s">최종 건수보다 넉넉하게 정합니다. 기사 검수 화면 위쪽에 표시됩니다.</p></div></div>
 <h3>불러온 기사로 설정 채우기</h3><p>기자 명단을 지금 있는 기사에서 뽑아 채웁니다. 대상 월은 바꾸지 않습니다. 기자 이메일은 가장 많이 쓴 주소를 넣으니 꼭 확인하세요.</p><button id="b-fs">기자 명단 채우기</button>
@@ -335,7 +335,7 @@ let RD=null;/* 다시 보는 한 바퀴에 남은 기사 번호 */
 const rdNext=a=>{while(RD?.length){const id=RD.shift(),x=S.arts.find(y=>y.id===id);if(x&&x!==a&&x.st==='hold')return x}return null};
 const mineW=()=>{const has=S.arts.some(x=>x.as===ME());const v=NV();return x=>x.st==='wait'&&!cutA(x)&&ncA(x)===v&&(!has||x.as===ME())};
 /* 사람이 골라 평가에서 빼는 기사 (xe 이유, xeb 뺀 사람). 지우지 않으며 제출 파일에도 남는다 */
-const XE={copy:'다른 기사를 베낌',show:'방송 전체 영상',body:'본문 없는 영상',info:'공지나 안내',etc:'그 밖의 이유'},tx0=x=>String(x||'').replace(/\s+/g,''),shpT=x=>String(x||'').replace(/https?:\/\/\S+/g,'').replace(/[\d\s.,\-\/()년월일]+/g,''),shape=a=>shpT(a.title),noBody=a=>tx0(a.body)===tx0(a.title)||tx0(a.body).length<15||shpT(a.body)===shape(a),/* 뉴스데스크, 17시 뉴스처럼 방송 전체를 올린 것. 본문이 첫 기사 글일 때도 있어 제목과 빈 기자명으로 안다 */isShow=a=>!a.names.trim()&&/^(휴|주말|특집)?(뉴스데스크|뉴스투데이|시뉴스)(휴|주말|특집)?$/.test(shape(a));
+const XE={copy:'다른 기사를 베낌',show:'방송 전체 영상',body:'본문 없는 영상',info:'공지나 안내',etc:'그 밖의 이유'},tx0=x=>String(x||'').replace(/\s+/g,''),shpT=x=>String(x||'').replace(/https?:\/\/\S+/g,'').replace(/[\d\s.,_\-\/()년월일]+/g,''),shape=a=>shpT(a.title),noBody=a=>tx0(a.body)===tx0(a.title)||tx0(a.body).length<15||shpT(a.body)===shape(a),/* 뉴스데스크, 17시 뉴스처럼 방송 전체를 올린 것. 본문이 첫 기사 글일 때도 있어 제목과 빈 기자명으로 안다 */isShow=a=>!a.names.trim()&&/^(휴|주말|특집)?(뉴스데스크|뉴스투데이|시뉴스)(휴|주말|특집)?$/.test(shape(a));
 /* 관리자 판단 기록. jd 마지막 판단 {r 결과, y 이유, w 판단한 사람, at, q 요청한 사람, qt, hw 보류 이유, m 메모}, cx 자동으로 뺀 것이 맞는지 확인 {k 무엇을 확인했나, w, at} */
 const JR={ok:['홈페이지와 같음','기자에게 확인함','규정에 따름'],back:['기자 확인 필요','홈페이지 확인 필요','고칠 곳 있음']};let JP=null;/* 이유를 고르는 중인 기사 */
 const setJ=(a,r,y)=>{if(!ADM())return;const m=a.st==='hold'&&isM(a);a.jd={r,y:String(y||'').trim().slice(0,200),at:Date.now(),q:m?hbOf(a):'',qt:m?a.ht||a.at:0,hw:m?a.hw:'',m:a.memo,w:ME()}};
@@ -468,7 +468,8 @@ extR=()=>{const F=firstN(S.arts);return[...roster()].filter(([n,e])=>OTH.test(e)
 jOut=a=>{if(S.set.jf==='in'||!joint(a))return false;const c=JOC.get(a.id),k=a.names+'|'+a.emails;if(c&&c.k===k)return c.v;const R=roster(),e=sp(a.emails),X2=JOC.x||=new Set(extR()),v=sp(a.names).some((n,i)=>OTH.test(e[i]||'')||X2.has(n)||R.size>0&&!R.has(n));JOC.set(a.id,{k,v});return v},
 /* 방송 한 회 전체를 올린 영상(tOut): TF 결정으로 제출 파일에 넣지 않는다. 날짜와 숫자를 뺀 제목이 설정(set.xt)의 제목과 똑같을 때만. 그래서 "뉴스투데이 날씨"는 걸리지 않는다
    noF 제출 파일에 넣지 않는 기사 */
-TTL0='뉴스데스크, 휴일 뉴스데스크, 뉴스투데이, 휴일 뉴스투데이',tOut=a=>{const s=shape(a);return!!s&&(JOC.t||=new Set(sp(S.set.xt??TTL0).map(shpT).filter(Boolean))).has(s)},noF=a=>jOut(a)||tOut(a),
+TTL0='뉴스데스크, 휴일 뉴스데스크, 뉴스투데이, 휴일 뉴스투데이, *주요뉴스',/* *주요뉴스: 주요뉴스로 끝나는 짧은 제목(앞말 10자까지). "오늘의 주요뉴스", "뉴스데스크 주요뉴스" */
+tOut=a=>{const T=JOC.t||=(L=>({s:new Set(L.filter(x=>x[0]!=='*').map(shpT).filter(Boolean)),e:L.filter(x=>x[0]==='*').map(x=>shpT(x.slice(1))).filter(Boolean)}))(sp(S.set.xt??TTL0)),s=shape(a),z=s.replace(/[\[\]<>【】]/g,'');return!!s&&(T.s.has(s)||T.e.some(x=>z.endsWith(x)&&z.length-x.length<=10))},noF=a=>jOut(a)||tOut(a),
 /* 명단에 없는 작성자가 혼자 쓴 기사. 명단이 비어 있으면 모두 빠지므로 적용하지 않는다 */
 offR=a=>{const R=roster(),n=sp(a.names);return R.size>0&&n.length>0&&a.group!=='Y'&&!joint(a)&&!n.some(x=>R.has(x)||DEPT.test(x))},
 cutOf=f=>S.arts.filter(a=>a.st!=='out'&&months().includes(a.time.slice(0,7))&&f(a)),
