@@ -468,7 +468,7 @@ extR=()=>{const F=firstN(S.arts);return[...roster()].filter(([n,e])=>OTH.test(e)
 jOut=a=>{if(S.set.jf==='in'||!joint(a))return false;const c=JOC.get(a.id),k=a.names+'|'+a.emails;if(c&&c.k===k)return c.v;const R=roster(),e=sp(a.emails),X2=JOC.x||=new Set(extR()),v=sp(a.names).some((n,i)=>OTH.test(e[i]||'')||X2.has(n)||R.size>0&&!R.has(n));JOC.set(a.id,{k,v});return v},
 /* 방송 한 회 전체를 올린 영상(tOut): TF 결정으로 제출 파일에 넣지 않는다. 날짜와 숫자를 뺀 제목이 설정(set.xt)의 제목과 똑같을 때만. 그래서 "뉴스투데이 날씨"는 걸리지 않는다
    noF 제출 파일에 넣지 않는 기사 */
-TTL0='뉴스데스크, 휴일 뉴스데스크, 뉴스투데이, 휴일 뉴스투데이, *주요뉴스',/* *주요뉴스: 주요뉴스로 끝나는 짧은 제목(앞말 10자까지). "오늘의 주요뉴스", "뉴스데스크 주요뉴스" */
+TTL0='뉴스데스크, 휴일 뉴스데스크, 뉴스투데이, 휴일 뉴스투데이, 17시 뉴스, *주요뉴스',/* *주요뉴스: 주요뉴스로 끝나는 짧은 제목(앞말 10자까지). "오늘의 주요뉴스", "뉴스데스크 주요뉴스" */
 tOut=a=>{const T=JOC.t||=(L=>({s:new Set(L.filter(x=>x[0]!=='*').map(shpT).filter(Boolean)),e:L.filter(x=>x[0]==='*').map(x=>shpT(x.slice(1))).filter(Boolean)}))(sp(S.set.xt??TTL0)),s=shape(a),z=s.replace(/[\[\]<>【】]/g,'');return!!s&&(T.s.has(s)||T.e.some(x=>z.endsWith(x)&&z.length-x.length<=10))},noF=a=>jOut(a)||tOut(a),
 /* 명단에 없는 작성자가 혼자 쓴 기사. 명단이 비어 있으면 모두 빠지므로 적용하지 않는다 */
 offR=a=>{const R=roster(),n=sp(a.names);return R.size>0&&n.length>0&&a.group!=='Y'&&!joint(a)&&!n.some(x=>R.has(x)||DEPT.test(x))},
