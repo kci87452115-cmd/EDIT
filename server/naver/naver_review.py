@@ -848,11 +848,7 @@ def allowed(c, me, i, was, old, data):
         return False                           # 다시 넣기는 제외한 사람과 프로젝트 관리자만
     if data.get("st") == "ok" and "review" not in roles and old.get("st") != "ok":
         return False                           # 승인은 일반검수 권한이 있어야 한다
-    if me["name"] and data.get("deep") and not old.get("deep"):
-        ev = {r[0] for r in c.execute("SELECT who FROM ev WHERE id=? AND data IS NOT NULL", (i,))}
-        # 최종 선정: 확정하는 사람 말고 다른 사람의 평가, 추천한 사람 말고 다른 사람의 평가가 있어야 한다
-        return bool(ev - {me["name"]} and ev - {old.get("cby") or ""})
-    return True
+    return True                                # 최종 선정은 위에서 프로젝트 관리자만 하게 막았다. 다른 사람의 평가가 없어도 된다
 
 
 def store(req, me):
